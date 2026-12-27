@@ -61,6 +61,7 @@ def ctx():
         session.add(foreign_lookup)
         session.flush()
         yield session, {
+            "site": site.id,
             "ef": ef.id,
             "status": status.id,
             "ready": ready.id,
@@ -247,3 +248,46 @@ def test_delete_lookup_value_refused_when_default(ctx):
     )
     with pytest.raises(ValidationError):
         delete_lookup_value(session, ids["ready"])
+
+
+# -- batch measurements need exclusive equipment ---------------------------
+#
+# Readings are a batch's by time alone, so batches that overlap on
+# non-exclusive equipment would share every reading of a measurement. Such a
+# batch type holds properties; its measurements go on steps.
+
+def _brew_on_a_brewhouse(session, ids):
+    brewhouse = create_element_template(
+        session, ids["site"], "Brewhouse", exclusive=False
+    )
+    return create_event_frame_template(session, brewhouse.id, "Brew").id
+
+
+def test_a_measurement_on_non_exclusive_equipment_is_refused(ctx):
+    session, ids = ctx
+    brew = _brew_on_a_brewhouse(session, ids)
+    with pytest.raises(ValidationError) as refused:
+        create_event_frame_attribute_template(
+            session, brew, "Gravity", measurement_unit_id=ids["unit"]
+        )
+    message = str(refused.value)
+    assert "'Brewhouse' is not exclusive" in message
+    assert "step" in message and "property" in message
+    assert list_event_frame_attribute_templates(session, brew) == []
+
+
+def test_a_property_on_non_exclusive_equipment_is_allowed(ctx):
+    session, ids = ctx
+    brew = _brew_on_a_brewhouse(session, ids)
+    size = create_event_frame_attribute_template(
+        session, brew, "Batch size", is_property=True
+    )
+    assert size.is_property is True
+
+
+def test_a_measurement_on_exclusive_equipment_is_allowed(ctx):
+    session, ids = ctx
+    gravity = create_event_frame_attribute_template(
+        session, ids["ef"], "Gravity", measurement_unit_id=ids["unit"]
+    )
+    assert gravity.is_property is False

@@ -570,8 +570,8 @@ themselves; the people tools remain admin-only.
 
 ## Batch measurements and their window
 
-**Status: the window, batch properties and the back-to-back refusal are
-built; the convention and its warning are decided, not built.**
+**Status: built** -- the window, batch properties, the back-to-back refusal,
+and the rule that batches on non-exclusive equipment hold no measurements.
 
 A batch's measurements are event frame attributes, and their wiring is
 ELEMENT-scoped, as upstream's is: one tag per element and attribute template,
@@ -587,7 +587,7 @@ On a non-exclusive element such as a brewhouse, two brews overlap and share
 the same Gravity tag, so each brew's window takes in the other's readings. An
 exclusive element can't overlap itself, so a fermenter is unaffected.
 
-**Convention: a batch on non-exclusive equipment holds properties, not
+**Rule: a batch on non-exclusive equipment holds properties, not
 measurements.** A Brew's measurements live on its steps, because each step
 runs on an exclusive child element (one mash in the mash mixer, one boil in
 the kettle) whose batches cannot collide. Original Gravity, which feels
@@ -595,11 +595,33 @@ brew-wide, is taken at knockout or wort cooling. What really is brew-wide is
 what the brew *is*, its brand, and that is a property (see *Batch
 properties* below), which no two batches share.
 
-**Follow-up:** warn when someone adds a measurement to a batch type whose
-element template is non-exclusive, and point them at a step instead, or at
-making it a property if it is a label. A warning rather than a refusal, in
-case a brewery has a reason; it belongs in the service's return or the admin
-tool's reply so that every consumer sees it.
+**A refusal, not a warning.** This was first planned as a warning, "in case
+a brewery has a reason". But marking equipment non-exclusive says one thing:
+batches on it may overlap. That is the only reason to do it, and overlap is
+exactly when batch measurements break. A brewhouse that never runs two brews
+at once can be marked exclusive and keep its measurements; one that does
+gets mixed-up readings. No case is left where a measurement on
+non-exclusive equipment is right. Two guards, both in the services:
+
+- `create_event_frame_attribute_template` refuses a measurement
+  (`is_property` false) on a batch type whose element template is not
+  exclusive, pointing at a step or a property.
+- `update_element_template` refuses turning `exclusive` off while a batch
+  type on that template has a measurement, naming each one.
+
+`event_frame_templates.element_template_id` and `is_property` are both fixed
+at creation, so there is no third way in. Equipment measurements (element
+attributes) are unaffected: a brewhouse's steam pressure is continuous data
+on the equipment, not batch data. A database from before the rule may still
+hold such a measurement; nothing removes it, and the pages still show it.
+
+The lab instruments in the first pilot show the pattern: an Alcolyzer or
+XTF analysis runs on non-exclusive equipment, and its ABV, AE, OE and RDF
+are instrument results entered as properties, one value per analysis. The
+cost of the rule shows there too: a Micro analysis Status can only be a
+property, so as it moves from pending to complete only the latest value is
+kept. If that history matters, the answer is a step on exclusive equipment,
+or the batch id held in reserve below.
 
 **Held in reserve:** an optional batch id on `tag_values`, so a batch shows
 only readings recorded for it. It is the only option that fully removes the
@@ -738,12 +760,224 @@ confirm preview is the only bulk path that removes them.
 
 ---
 
+## Calculated measurements
+
+**Status: decided, not built.**
+
+A brewery defines a calculation once, and Brewery Pi records its result
+whenever an input changes: as ordinary readings (a calculated measurement)
+or as a batch's property value (a calculated property; see *Two kinds of
+result*). Defining metrics once keeps the agent from improvising arithmetic,
+which is the main lever on the quality of its answers. Because a calculated
+measurement is a reading on a tag, everything that already reads tags shows
+it unchanged: the batch page, `get_tag_values`, `tag_value_stats`, and later
+Timescale. It is the same idea as an AF analysis writing to a PI point.
+
+### The first case: apparent degree of fermentation
+
+On the Fermentation batch type:
+
+- **OE** (original extract, °P) is a **property**, entered by hand. It is one
+  value for the batch with no time, which is what a property is. It is not
+  required: a fermenter filled from several brews has no known OE at start,
+  and `update_event_frame_property` sets it once the brewer has the number.
+- **Gravity** (apparent extract, °P) is a measurement, entered by hand, as
+  is volume on the wort cooling.
+- **ADF** (%) is a calculated measurement:
+  `(OE - Gravity) / OE * 100`.
+
+With extract in Plato there is no `- 1` in the denominator: 0 °P is water.
+`(OG - SG) / (OG - 1)` is the specific gravity form. OE 12 °P and AE 2.4 °P
+give 80.0 %; the `- 1` would give 87.3 %.
+
+**Why OE is not calculated.** A volume-weighted gravity over the wort
+coolings into a fermentation was considered and set aside. Calculating OE
+means modelling every inflow correctly -- yeast propagations and slurry,
+water top-ups, blends, dry hops -- and each one missed is a confidently wrong
+OE. The brewer's measured OE is the number they trust anyway.
+`weighted_average` across transfers stays available as a later function if a
+case needs it.
+
+### Two kinds of result
+
+The inputs decide what a calculation produces:
+
+| Inputs | Result | Stored in | Equipment |
+|---|---|---|---|
+| All properties | Calculated **property**: one value per batch, no time | `event_frame_properties` | Any |
+| At least one measurement | Calculated **measurement**: a series, one point per reading | `tag_values` | Exclusive only |
+
+The admin sets `is_property` as for any attribute, and saving checks it
+against the inputs: a calculated property uses only properties (a
+measurement input would mean picking one reading out of a window, which
+brings the overlap problem back), and a calculated measurement needs at
+least one measurement, since that is where its timestamps come from. ADF is
+a calculated measurement: OE is a property, Gravity a series. ABV from OE
+and a hand-entered FG property, or % of a target OE, are calculated
+properties.
+
+**A calculated measurement only on exclusive equipment.** Recalculation
+replaces a batch's series inside its window. On non-exclusive equipment two
+batches overlap and share the tag, so replacing one batch's series deletes
+the other's values in the overlap, and what is stored depends on which batch
+was recalculated last. Example: Brews 101 (Lager, target 12 °P, 06:00-14:00)
+and 102 (IPA, target 16 °P, 10:00-18:00) share `Brewhouse.Gravity` and
+`Brewhouse.% of target` (`Gravity / Target OE * 100`). Brew 101's 13:00
+reading of 12.0 should give 100.0; recalculating Brew 102 afterwards
+rewrites it as 75.0, and the next change on Brew 101 flips it back. On a
+fermenter batches cannot overlap or even touch, so every reading and every
+value calculated from it falls in exactly one window. A calculation on a
+brew goes on a step (Boil on the kettle) or, if every input is a property,
+is a calculated property, which is kept per batch and is safe on any
+equipment: in the example, with Kettle gravity a property, Brew 101 gets
+100.0 and Brew 102 93.75, stably. The cost is the curve: a property is one
+number per batch.
+
+The rule in *Batches running side by side* -- no measurements at all on a
+batch type on non-exclusive equipment -- already makes this hold, since a
+calculated measurement needs a measurement input. The save check keeps it
+explicit anyway, for databases from before that rule.
+
+### Rules
+
+- **One writer.** Only the calculation engine writes a calculated
+  measurement or property, admins included. `record_tag_value`,
+  `update_tag_value`, `delete_tag_value` and `update_event_frame_property`
+  refuse it, naming the inputs to correct instead; the web shows the value
+  marked *calculated* with no box; a calculated attribute template takes no
+  start or end default and cannot be required. To change a result, correct an
+  input. A number known some other way (a measured OG, a paper log) goes in a
+  separate hand-entered measurement, never an override: overrides make it
+  impossible to tell later which numbers were computed.
+- **Fixed kind.** Calculated is set when the attribute template is created
+  and never changes, like `is_property`. To switch, delete and recreate.
+- **Timestamp = the input's time.** Each gravity reading gives one ADF value
+  at that reading's `observed_at`, so the series is the attenuation curve and
+  its last point is the final ADF. A property has no time, so it never
+  creates a point of its own.
+- **Recalculation replaces the batch's series.** Recorded, corrected or
+  deleted gravity in the window, OE set or changed, the batch's start or end
+  moved -- each recomputes the batch's whole series and replaces it.
+  Batches are small, the result is the same however often it runs, and the
+  series always reflects the corrected data. A history of what was believed
+  when belongs in a separate log (see *How attribution is recorded*). A
+  calculated property has one trigger: a property input set, changed or
+  cleared recalculates that batch's value (cleared input = no value).
+  Readings and window edits never touch it.
+- **Synchronous.** Recalculation runs in the same transaction as the change
+  that triggered it: all or nothing, no queue, safe with the operator server,
+  admin server and web app writing one SQLite file.
+- **Attribution.** Calculated readings and property values have
+  `recorded_by_id` NULL; the template's calculated flag says why.
+- **Changing a formula recalculates all history,** so one measurement never
+  mixes two formulas. Saving a formula fills in past batches.
+- **Units are checked when the formula is saved,** not on every reading:
+  OE and Gravity in different units is refused.
+
+### How it is stored
+
+The formula is text on the calculated attribute template, and a separate
+table binds each name in it to a real attribute template by id.
+
+On `event_frame_attribute_templates`, two new columns:
+
+- `is_calculated` (bool, default false): fixed at creation.
+- `calculation` (text, nullable): the formula as the admin wrote it, e.g.
+  `(OE - Gravity) / OE * 100`. The result's unit is the template's existing
+  `measurement_unit_id` (`%` for ADF).
+
+Database CHECKs: `calculation` is set exactly when `is_calculated` is; a
+calculated template is not required, has no start or end defaults, and has
+no lookup (it must be numeric). Calculated and `is_property` together is
+allowed: that is a calculated property, stored in `event_frame_properties`
+like any other.
+
+A new table, `calculation_inputs`, one row per name in a formula:
+
+| column | meaning |
+|---|---|
+| `id` | |
+| `event_frame_attribute_template_id` | the calculated template (ADF); CASCADE |
+| `variable` | the name used in the formula (`OE`); unique per calculated template |
+| `input_template_id` | the attribute template it stands for; RESTRICT |
+
+ADF has two rows: `OE` -> the OE property, `Gravity` -> the Gravity
+measurement.
+
+**Why bind names by id rather than match attribute names in the text.**
+Renaming Gravity to "Apparent Extract" leaves the formula working, because
+`Gravity` is a variable bound to an id. RESTRICT refuses deleting an input
+template while a formula uses it (*durable structure refuses*). Finding
+which calculations a new reading triggers is an indexed join -- tag ->
+wiring -> template -> `calculation_inputs` -- not a parse of every formula
+on every write. Each input's unit comes from its template, so a unit
+mismatch is caught at save. The cost: after a rename the formula still
+reads `Gravity`, so the admin tool and the web list the bindings beside it
+(`Gravity = Apparent Extract (°P)`). Ids in the text
+(`({7} - {9}) / {7} * 100`, shown with current names) was considered and
+rejected: the stored formula is unreadable, and the dependency table has to
+be derived by parsing anyway.
+
+**Saving a formula** (service-enforced, in order):
+
+1. Parse it to a syntax tree: numbers, `+ - * /`, parentheses and variable
+   names only, never `eval`. The text is stored; it is reparsed when run.
+2. Every variable is bound and every binding is used.
+3. Each input is on the same batch type, numeric, and not itself calculated
+   (the last rule goes when formulas may depend on formulas).
+4. The kind fits the inputs (*Two kinds of result*): a calculated property
+   has only property inputs; a calculated measurement has at least one
+   measurement input and its batch type runs on exclusive equipment.
+5. The inputs' units are compatible.
+6. Past batches of that type are filled in.
+
+**Entering one.** The admin tool takes the formula and its inputs by name
+and resolves them to ids; `inputs` defaults to each variable naming the
+attribute of the same name, so usually only the formula is written:
+
+```
+create_event_frame_attribute_template(
+    event_frame_template_id=..., name="ADF", measurement_unit_id=<%>,
+    calculation="(OE - Gravity) / OE * 100")
+```
+
+`get_configuration_workbook` exports the formula and its bindings with the
+other attribute settings.
+
+`calculation_inputs` has two foreign keys into the same table, so its
+generated constraint names are long: one more for the Postgres 63-character
+note under *Earmarked*.
+
+### Edge cases
+
+| Case | Result |
+|---|---|
+| OE not set | No ADF; the page says to set OE |
+| OE is 0 | No ADF |
+| Gravity above OE (early reading, dry hop) | Written as negative: it is what the data says |
+
+### The formula language
+
+Parsed, never `eval`'d. The first slice is arithmetic over the batch's own
+properties (single values) and, for a calculated measurement, one
+measurement (a series, resolved point by point). Summarising a measurement
+into a property (`latest(ADF)` for a final ADF) is deferred: on
+non-exclusive equipment it brings the window overlap back, though on a
+fermenter it would be safe. Functions across batches (`weighted_average`,
+`sum`, `latest` over `incoming`/`outgoing` transfers or `steps`) and
+formulas depending on other formulas (a dependency graph, cycles refused at
+save) come later, when a case needs them. Real degree of fermentation is a
+likely second formula, from the same two inputs.
+
+---
+
 ## Earmarked, not yet designed
 
-- **Computed metric tools.** Define domain metrics once as deterministic MCP
-  tools (temperature deviation, batch yield, attenuation) so the agent
-  orchestrates trustworthy building blocks instead of improvising arithmetic.
-  This is the main lever on agent answer quality.
+- **Calculated measurements beyond ADF.** See *Calculated measurements*
+  above: functions across batches (volume yield, losses), temperature
+  deviation from a setpoint (needs time-weighting -- `tag_value_stats`
+  averages samples, so irregular manual readings skew it -- and a bound on
+  recalculation over continuous data).
 - **Recipe specifications.** Target ranges per brand, enabling
   in-spec/out-of-spec reasoning rather than raw numbers.
 - **Postgres / TimescaleDB.** `tag_values` is the high-volume table that will

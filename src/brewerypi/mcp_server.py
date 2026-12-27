@@ -212,12 +212,12 @@ A SENSIBLE SETUP ORDER
    (``is_property``, usually ``is_required``) on every batch type that makes
    beer -- brew, fermentation, conditioning, packaging runs -- and on none
    that doesn't, such as a cleaning. On equipment that runs several batches
-   at once (a brewhouse), give the batch properties only: its measurements
-   belong on its steps, whose equipment runs one at a time. A step that
-   moves beer out of, or into, the batch it sits inside gets a
-   ``parent_flow`` -- wort
-   cooling draws from its brew ("source"), a yeast pitch delivers into its
-   wort cooling ("destination") -- so that end is recorded automatically.
+   at once (a brewhouse), a batch holds properties only -- a measurement
+   there is refused: its measurements belong on its steps, whose equipment
+   runs one at a time. A step that moves beer out of, or into, the batch it
+   sits inside gets a ``parent_flow`` -- wort cooling draws from its brew
+   ("source"), a yeast pitch delivers into its wort cooling
+   ("destination") -- so that end is recorded automatically.
 7. Create the elements themselves -- FV01 through FV12 -- giving each a tag
    area. Tags and wiring are created automatically at this point, so define
    the templates before the equipment.
@@ -2060,7 +2060,9 @@ def create_element_template(
     ``exclusive`` (default true) means only one batch at a time can run on a
     vessel of this kind -- right for a mash mixer or fermenter. Set it false
     for umbrella equipment such as a brewhouse, where several brews can be in
-    progress at once.
+    progress at once. Batches on non-exclusive equipment hold properties
+    only, never measurements, since overlapping batches would share the
+    readings.
     """
     with _Session() as session:
         try:
@@ -2093,6 +2095,8 @@ def update_element_template(
     template (same site, no cycles), or set ``make_top_level=true`` to
     promote it to a top-level template. Leave both unset to keep the current
     parent. ``name``/``description``/``exclusive`` change only when provided.
+    Making equipment non-exclusive is refused while a batch type on it has
+    a measurement; the refusal names them.
     """
     with _Session() as session:
         try:
@@ -2683,13 +2687,15 @@ def create_event_frame_attribute_template(
     its brand is the usual one. A property is kept on each batch rather than
     on the equipment's tag, so it is the only safe way to give a batch on
     equipment that runs several at once (a brew on a brewhouse) a value of
-    its own. Ask the user whether something is a property or a measurement
-    when it is not obvious: a brand, a can format or a recipe is a property;
-    a gravity, a temperature or a status is a measurement. This cannot be
-    changed later. ``is_required=true`` (properties only) means a batch of
-    this type cannot start without it; set it for Brand so grouping by brand
-    has no gaps. A property takes a start default at most. A batch type that
-    has no brand, such as a cleaning, simply doesn't define one.
+    its own: a measurement on such a batch type is refused, and belongs on
+    one of its steps instead. Ask the user whether something is a property
+    or a measurement when it is not obvious: a brand, a can format or a
+    recipe is a property; a gravity, a temperature or a status is a
+    measurement. This cannot be changed later. ``is_required=true``
+    (properties only) means a batch of this type cannot start without it;
+    set it for Brand so grouping by brand has no gaps. A property takes a
+    start default at most. A batch type that has no brand, such as a
+    cleaning, simply doesn't define one.
     """
     with _Session() as session:
         try:

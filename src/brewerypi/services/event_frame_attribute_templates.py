@@ -121,6 +121,8 @@ def create_event_frame_attribute_template(
         default_end_value,
         default_end_lookup_value_id,
     )
+    if not is_property:
+        _check_exclusive_equipment(session, event_frame_template)
     template = EventFrameAttributeTemplate(
         event_frame_template_id=event_frame_template_id,
         name=name,
@@ -264,6 +266,29 @@ def _check_property_rules(
             "a property has one value for the whole batch, so it takes a "
             "start default at most, not an end default"
         )
+
+
+def _check_exclusive_equipment(
+    session: Session, event_frame_template: EventFrameTemplate
+) -> None:
+    """Refuse a measurement on a batch type whose equipment may overlap.
+
+    A batch's readings are its by time alone, so two overlapping batches on
+    non-exclusive equipment would share every reading of the measurement.
+    See *Batches running side by side* in ``docs/design-decisions.md``.
+    """
+    element_template = session.get(
+        ElementTemplate, event_frame_template.element_template_id
+    )
+    if element_template.exclusive:
+        return
+    raise ValidationError(
+        f"{element_template.name!r} is not exclusive, so batches of "
+        f"{event_frame_template.name!r} may overlap there and would share "
+        "this measurement's readings. Record it on a step that runs on "
+        "exclusive equipment, or make it a property (is_property) if it "
+        "is one value for the whole batch"
+    )
 
 
 def _pick(provided, existing):
