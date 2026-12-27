@@ -212,7 +212,12 @@ delete guards.
   `default_end_value` and `default_start_lookup_value_id`/
   `default_end_lookup_value_id` (the "Ready to fill"/"Empty" boundary defaults,
   mirroring TagValue's float-or-lookup storage). `EventFrameTemplate` cascades
-  them.
+  them. A MEASUREMENT (not `is_property`) needs exclusive equipment: the
+  service refuses one on a batch type whose element template isn't
+  exclusive, and `update_element_template` refuses turning `exclusive` off
+  while such a measurement exists -- overlapping batches would share its
+  readings (*Batches running side by side* in `docs/design-decisions.md`).
+  Element attributes are unaffected.
 - `EventFrame`: one batch window on an element (`element_id`,
   `event_frame_template_id`, self-FK `parent_id`, `name`, `started_at`,
   nullable `ended_at` = open). Half-open `[started_at, ended_at)`; CHECK

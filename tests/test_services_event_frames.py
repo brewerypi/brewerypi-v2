@@ -44,7 +44,9 @@ def D(day, hour, minute=0):
 @pytest.fixture
 def ctx():
     """Brewhouse (non-exclusive) with a Mash Mixer child (exclusive);
-    a Brew template with a Mashing child. Yields (session, ids)."""
+    a Brew template with a Mashing child; a Fermenter (exclusive) with a
+    Fermentation template, where batch measurements may live. Yields
+    (session, ids)."""
     engine = create_engine("sqlite:///:memory:")
     Base.metadata.create_all(engine)
     with Session(engine) as session:
@@ -75,11 +77,15 @@ def ctx():
             session, mm_t.id, "MM1",
             tag_area_id=area.id, parent_id=bh.id,
         )
+        fv_t = create_element_template(session, site.id, "Fermenter")
+        ferm_t = create_event_frame_template(session, fv_t.id, "Fermentation")
+        fv = create_element(session, fv_t.id, "FV1", tag_area_id=area.id)
         yield session, {
             "area": area.id, "ent": ent.id,
             "bh_t": bh_t.id, "mm_t": mm_t.id,
             "brew_t": brew_t.id, "mash_t": mash_t.id,
             "bh": bh.id, "mm": mm.id,
+            "ferm_t": ferm_t.id, "fv": fv.id,
         }
 
 
@@ -310,12 +316,12 @@ def test_open_and_close_write_default_values(ctx):
     ready = create_lookup_value(session, status.id, "Ready to fill")
     empty = create_lookup_value(session, status.id, "Empty")
     create_event_frame_attribute_template(
-        session, ids["brew_t"], "Status", lookup_id=status.id,
+        session, ids["ferm_t"], "Status", lookup_id=status.id,
         default_start_lookup_value_id=ready.id,
         default_end_lookup_value_id=empty.id,
     )
     frame = create_event_frame(
-        session, ids["bh"], ids["brew_t"], "Brew #1", started_at=D(17, 6)
+        session, ids["fv"], ids["ferm_t"], "Ferm #1", started_at=D(17, 6)
     )
     readings = session.scalars(select(TagValue)).all()
     assert len(readings) == 1
@@ -330,17 +336,17 @@ def test_open_and_close_write_default_values(ctx):
     assert readings[1].observed_at == D(17, 14)
     # ...and they landed on the element's wired tag
     tag = session.get(Tag, readings[0].tag_id)
-    assert tag.name == "BH1.Status"
+    assert tag.name == "FV1.Status"
 
 
 def test_numeric_defaults_written(ctx):
     session, ids = ctx
     create_event_frame_attribute_template(
-        session, ids["brew_t"], "Gravity",
+        session, ids["ferm_t"], "Gravity",
         default_start_value=12.5, default_end_value=2.5,
     )
     frame = create_event_frame(
-        session, ids["bh"], ids["brew_t"], "Brew #1", started_at=D(17, 6)
+        session, ids["fv"], ids["ferm_t"], "Ferm #1", started_at=D(17, 6)
     )
     close_event_frame(session, frame.id, ended_at=D(17, 14))
     values = sorted(
@@ -351,9 +357,9 @@ def test_numeric_defaults_written(ctx):
 
 def test_attribute_without_defaults_writes_nothing(ctx):
     session, ids = ctx
-    create_event_frame_attribute_template(session, ids["brew_t"], "Notes")
+    create_event_frame_attribute_template(session, ids["ferm_t"], "Notes")
     frame = create_event_frame(
-        session, ids["bh"], ids["brew_t"], "Brew #1", started_at=D(17, 6)
+        session, ids["fv"], ids["ferm_t"], "Ferm #1", started_at=D(17, 6)
     )
     close_event_frame(session, frame.id, ended_at=D(17, 14))
     assert session.scalars(select(TagValue)).all() == []
@@ -389,11 +395,11 @@ def test_close_already_closed_rejected(ctx):
 def test_reopen_clears_end_and_keeps_readings(ctx):
     session, ids = ctx
     create_event_frame_attribute_template(
-        session, ids["brew_t"], "Gravity",
+        session, ids["ferm_t"], "Gravity",
         default_start_value=12.5, default_end_value=2.5,
     )
     frame = create_event_frame(
-        session, ids["bh"], ids["brew_t"], "Brew #1", started_at=D(17, 6)
+        session, ids["fv"], ids["ferm_t"], "Ferm #1", started_at=D(17, 6)
     )
     close_event_frame(session, frame.id, ended_at=D(17, 14))
     before = len(session.scalars(select(TagValue)).all())
@@ -448,11 +454,11 @@ def test_update_end_time_correction(ctx):
 def test_update_shrink_leaves_readings(ctx):
     session, ids = ctx
     create_event_frame_attribute_template(
-        session, ids["brew_t"], "Gravity",
+        session, ids["ferm_t"], "Gravity",
         default_start_value=12.5, default_end_value=2.5,
     )
     frame = create_event_frame(
-        session, ids["bh"], ids["brew_t"], "Brew #1",
+        session, ids["fv"], ids["ferm_t"], "Ferm #1",
         started_at=D(17, 6), ended_at=D(17, 14),
     )
     before = len(session.scalars(select(TagValue)).all())
@@ -477,10 +483,10 @@ def test_update_refused_when_child_would_not_fit(ctx):
 def test_delete_frame_keeps_readings_and_tags(ctx):
     session, ids = ctx
     create_event_frame_attribute_template(
-        session, ids["brew_t"], "Gravity", default_start_value=12.5
+        session, ids["ferm_t"], "Gravity", default_start_value=12.5
     )
     frame = create_event_frame(
-        session, ids["bh"], ids["brew_t"], "Brew #1", started_at=D(17, 6)
+        session, ids["fv"], ids["ferm_t"], "Ferm #1", started_at=D(17, 6)
     )
     delete_event_frame(session, frame.id)
     assert list_event_frames(session) == []
@@ -521,11 +527,11 @@ def test_lookup_value_defaults_reference_survives(ctx):
     status = create_lookup(session, ids["ent"], "FV Status")
     ready = create_lookup_value(session, status.id, "Ready to fill")
     create_event_frame_attribute_template(
-        session, ids["brew_t"], "Status", lookup_id=status.id,
+        session, ids["ferm_t"], "Status", lookup_id=status.id,
         default_start_lookup_value_id=ready.id,
     )
     create_event_frame(
-        session, ids["bh"], ids["brew_t"], "Brew #1", started_at=D(17, 6)
+        session, ids["fv"], ids["ferm_t"], "Ferm #1", started_at=D(17, 6)
     )
     reading = session.scalars(select(TagValue)).one()
     assert session.get(LookupValue, reading.lookup_value_id).name == \

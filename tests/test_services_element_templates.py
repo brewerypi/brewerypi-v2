@@ -11,6 +11,8 @@ from brewerypi.services import (
     NotFoundError,
     ValidationError,
     create_element_template,
+    create_event_frame_attribute_template,
+    create_event_frame_template,
     delete_element_template,
     get_element_template,
     list_element_templates,
@@ -199,3 +201,50 @@ def test_update_toggles_exclusive(ctx):
     # a plain rename leaves exclusive untouched
     update_element_template(session, bh.id, name="Brew House")
     assert get_element_template(session, bh.id).exclusive is False
+
+
+# -- batch measurements need exclusive equipment ---------------------------
+
+def test_making_equipment_non_exclusive_is_refused_while_it_has_measurements(
+    ctx,
+):
+    session, s1, _ = ctx
+    fermenter = create_element_template(session, s1, "Fermenter")
+    fermentation = create_event_frame_template(
+        session, fermenter.id, "Fermentation"
+    )
+    create_event_frame_attribute_template(session, fermentation.id, "pH")
+    create_event_frame_attribute_template(session, fermentation.id, "Gravity")
+    create_event_frame_attribute_template(
+        session, fermentation.id, "OE", is_property=True
+    )
+    with pytest.raises(ValidationError) as refused:
+        update_element_template(session, fermenter.id, exclusive=False)
+    # names every measurement in the way, and not the property
+    assert "Fermentation: Gravity, Fermentation: pH" in str(refused.value)
+    assert "OE" not in str(refused.value)
+    assert get_element_template(session, fermenter.id).exclusive is True
+
+
+def test_equipment_with_only_properties_can_become_non_exclusive(ctx):
+    session, s1, _ = ctx
+    brewhouse = create_element_template(session, s1, "Brewhouse")
+    brew = create_event_frame_template(session, brewhouse.id, "Brew")
+    create_event_frame_attribute_template(
+        session, brew.id, "Batch size", is_property=True
+    )
+    update_element_template(session, brewhouse.id, exclusive=False)
+    assert get_element_template(session, brewhouse.id).exclusive is False
+
+
+def test_making_equipment_exclusive_is_never_refused_by_measurements(ctx):
+    session, s1, _ = ctx
+    brewhouse = create_element_template(
+        session, s1, "Brewhouse", exclusive=False
+    )
+    update_element_template(session, brewhouse.id, exclusive=True)
+    brew = create_event_frame_template(session, brewhouse.id, "Brew")
+    create_event_frame_attribute_template(session, brew.id, "Gravity")
+    # setting it to what it already is changes nothing and is not refused
+    update_element_template(session, brewhouse.id, exclusive=True)
+    assert get_element_template(session, brewhouse.id).exclusive is True

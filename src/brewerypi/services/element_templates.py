@@ -11,7 +11,13 @@ from __future__ import annotations
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from brewerypi.models import Element, ElementTemplate, Site
+from brewerypi.models import (
+    Element,
+    ElementTemplate,
+    EventFrameAttributeTemplate,
+    EventFrameTemplate,
+    Site,
+)
 from brewerypi.services._validation import clean_str, optional_str
 from brewerypi.services.exceptions import (
     ConflictError,
@@ -89,7 +95,9 @@ def update_element_template(
 
     Pass ``parent_id`` to re-parent: an int moves the template under that
     parent (same site, no cycles), ``None`` makes it top-level. Omit it to
-    leave the parent unchanged. ``exclusive`` toggles single-occupancy.
+    leave the parent unchanged. ``exclusive`` toggles single-occupancy;
+    turning it off is refused while a batch type on this template has a
+    measurement, since overlapping batches would share its readings.
     """
     template = get_element_template(session, template_id)
     if name is not None:
@@ -101,6 +109,8 @@ def update_element_template(
     if description is not None:
         template.description = optional_str(description)
     if exclusive is not None:
+        if template.exclusive and not exclusive:
+            _check_no_batch_measurements(session, template)
         template.exclusive = exclusive
     if parent_id is not _UNSET:
         if parent_id is not None:
@@ -139,6 +149,38 @@ def delete_element_template(session: Session, template_id: int) -> None:
         )
     session.delete(template)
     session.flush()
+
+
+def _check_no_batch_measurements(
+    session: Session, template: ElementTemplate
+) -> None:
+    """Refuse making equipment non-exclusive while batches measure on it.
+
+    The other half of the rule in ``event_frame_attribute_templates``:
+    batch types on non-exclusive equipment hold properties only.
+    """
+    rows = session.execute(
+        select(EventFrameTemplate.name, EventFrameAttributeTemplate.name)
+        .join(
+            EventFrameAttributeTemplate,
+            EventFrameAttributeTemplate.event_frame_template_id
+            == EventFrameTemplate.id,
+        )
+        .where(
+            EventFrameTemplate.element_template_id == template.id,
+            EventFrameAttributeTemplate.is_property.is_(False),
+        )
+        .order_by(EventFrameTemplate.name, EventFrameAttributeTemplate.name)
+    ).all()
+    if not rows:
+        return
+    named = ", ".join(f"{batch}: {measurement}" for batch, measurement in rows)
+    raise ValidationError(
+        f"cannot make {template.name!r} non-exclusive: batches on it could "
+        "then overlap and share readings, and these batch measurements are "
+        f"defined on it ({named}). Delete them, or move them to a step on "
+        "exclusive equipment, first"
+    )
 
 
 def _check_parent(

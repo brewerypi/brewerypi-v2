@@ -19,6 +19,7 @@ from brewerypi.models import (
     Element,
     EventFrame,
     EventFrameAttribute,
+    EventFrameAttributeTemplate,
     Site,
     TagValue,
 )
@@ -442,7 +443,14 @@ def test_the_batchs_own_measurements_stay_above_its_steps(client, world):
     made = _brewhouse(factory, ids)
     _lautering(factory, ids, made)
     with factory() as s:
-        create_event_frame_attribute_template(s, ids["brew"], "Batch size")
+        # Made directly: a brewhouse is not exclusive, so the service now
+        # refuses a measurement on a Brew. A database from before that rule
+        # can still hold one, and the page must still lay it out.
+        s.add(
+            EventFrameAttributeTemplate(
+                event_frame_template_id=ids["brew"], name="Batch size"
+            )
+        )
         s.commit()
     page = client.get(f"/batches/{ids['running_brew']}").text
     own = page.split("<h2>Measurements</h2>")[1].split("</section>")[0]

@@ -23,7 +23,9 @@ from brewerypi.services import (
 @pytest.fixture
 def seeded(tmp_path, monkeypatch):
     """A New York site: non-exclusive Brewhouse with an exclusive Mash
-    Mixer child, Brew/Mashing templates, and a Status attribute."""
+    Mixer child, Brew/Mashing templates, and an exclusive Fermenter whose
+    Fermentation has a Status attribute (batch measurements need exclusive
+    equipment)."""
     engine = create_engine(f"sqlite:///{tmp_path / 'ef.db'}")
     Base.metadata.create_all(engine)
     with Session(engine) as session:
@@ -52,8 +54,10 @@ def seeded(tmp_path, monkeypatch):
         status = create_lookup(session, ent.id, "Status")
         ready = create_lookup_value(session, status.id, "Ready")
         done = create_lookup_value(session, status.id, "Done")
+        fv_t = create_element_template(session, site.id, "Fermenter")
+        ferm_t = create_event_frame_template(session, fv_t.id, "Fermentation")
         create_event_frame_attribute_template(
-            session, brew_t.id, "Status", lookup_id=status.id,
+            session, ferm_t.id, "Status", lookup_id=status.id,
             default_start_lookup_value_id=ready.id,
             default_end_lookup_value_id=done.id,
         )
@@ -62,10 +66,12 @@ def seeded(tmp_path, monkeypatch):
             session, mm_t.id, "MM1",
             tag_area_id=area.id, parent_id=bh.id,
         )
+        fv = create_element(session, fv_t.id, "FV1", tag_area_id=area.id)
         session.commit()
         ids = {
             "bh": bh.id, "mm": mm.id,
             "brew_t": brew_t.id, "mash_t": mash_t.id,
+            "fv": fv.id, "ferm_t": ferm_t.id,
         }
     monkeypatch.setattr(mcp_server, "_Session", sessionmaker(engine))
     return ids
@@ -86,7 +92,7 @@ def test_create_and_list_in_local_time(seeded):
 
 def test_close_writes_end_values_in_local_time(seeded):
     frame = mcp_server.create_event_frame(
-        seeded["bh"], seeded["brew_t"], "Brew #1",
+        seeded["fv"], seeded["ferm_t"], "Ferm #1",
         started_at="2026-01-15T06:00:00",
     )
     closed = mcp_server.close_event_frame(
@@ -96,7 +102,7 @@ def test_close_writes_end_values_in_local_time(seeded):
     assert closed["open"] is False
     # the attribute's boundary values landed on the wired tag
     wiring = mcp_server.list_event_frame_attributes(
-        element_id=seeded["bh"]
+        element_id=seeded["fv"]
     )[0]
     readings = mcp_server.get_tag_values(wiring["tag_id"])
     assert readings["count"] == 2
@@ -144,11 +150,11 @@ def test_reopen_and_update(seeded):
 
 def test_delete_requires_confirm_and_keeps_readings(seeded):
     frame = mcp_server.create_event_frame(
-        seeded["bh"], seeded["brew_t"], "Brew #1",
+        seeded["fv"], seeded["ferm_t"], "Ferm #1",
         started_at="2026-01-15T06:00:00",
     )
     wiring = mcp_server.list_event_frame_attributes(
-        element_id=seeded["bh"]
+        element_id=seeded["fv"]
     )[0]
     preview = mcp_server.delete_event_frame(frame["id"])
     assert preview.get("confirm_required") is True
@@ -266,9 +272,10 @@ def test_admin_defines_a_property_and_previews_its_delete(seeded):
         seeded["brew_t"], "Batch size", is_property=True
     )
     assert (created["is_property"], created["is_required"]) == (True, False)
-    assert mcp_server.list_event_frame_attributes(element_id=seeded["bh"])[
-        0
-    ]["name"] == "Status"  # the property got no wiring
+    # the property got no wiring
+    assert mcp_server.list_event_frame_attributes(
+        element_id=seeded["bh"]
+    ) == []
     required = mcp_server.update_event_frame_attribute_template(
         created["id"], is_required=True
     )

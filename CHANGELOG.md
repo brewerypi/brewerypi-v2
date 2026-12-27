@@ -33,6 +33,14 @@ All notable changes to this project are documented here. The format is based on
   runs batches side by side, such as a brewhouse, is unchanged. Batches
   that already touch are kept, but a reopen or time edit on one is refused
   until the times are separated.
+- A batch type on equipment that runs batches side by side, such as a Brew
+  on a brewhouse, can no longer be given a measurement: two overlapping
+  batches would share its readings. Give it properties, and put its
+  measurements on its steps, whose equipment runs one batch at a time.
+  Making equipment non-exclusive is likewise refused while a batch type on
+  it has a measurement, and the refusal names them. Measurements defined
+  before this are kept and still shown. Equipment measurements are
+  unaffected.
 - `delete_user` and `brewerypi-users remove` now refuse anyone a reading or
   batch names; deactivate them instead.
 - The web app shows and takes times to the second: time boxes accept
