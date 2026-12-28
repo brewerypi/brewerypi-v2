@@ -218,6 +218,15 @@ delete guards.
   while such a measurement exists -- overlapping batches would share its
   readings (*Batches running side by side* in `docs/design-decisions.md`).
   Element attributes are unaffected.
+  CALCULATED (`is_calculated` + `calculation` formula text, fixed at
+  creation; DB CHECKs: both or neither, and numeric, not required, no
+  defaults): `CalculationInput` (`calculation_inputs`) binds each formula
+  variable to an input template by id (input RESTRICT, so a used input
+  can't be deleted). Parser `formulas.py` (`ast` allow-list, never `eval`;
+  unit check), save rules and the hand-entry refusals in
+  `services/calculations.py`; a calculated tag is never shared. Only
+  storage is built -- NOTHING CALCULATES YET; read *Calculated
+  measurements* in `docs/design-decisions.md` before building the engine.
 - `EventFrame`: one batch window on an element (`element_id`,
   `event_frame_template_id`, self-FK `parent_id`, `name`, `started_at`,
   nullable `ended_at` = open). Half-open `[started_at, ended_at)`; CHECK

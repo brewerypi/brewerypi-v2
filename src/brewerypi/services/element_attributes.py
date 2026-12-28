@@ -138,6 +138,7 @@ def wire_element_attribute(
         if tag is None:
             raise NotFoundError(f"no tag with id {tag_id}")
         _check_type_compatible(tag, attribute_template)
+        _check_tag_shareable(session, tag)
         owns = False
     else:
         if element.tag_area_id is None:
@@ -346,6 +347,7 @@ def _find_or_create_tag(
     ).first()
     if existing is not None:
         _check_type_compatible(existing, attribute_template)
+        _check_tag_shareable(session, existing)
         return existing, False
     tag = Tag(
         area_id=element.tag_area_id,
@@ -357,6 +359,13 @@ def _find_or_create_tag(
     session.add(tag)
     session.flush()
     return tag, True
+
+
+def _check_tag_shareable(session: Session, tag: Tag) -> None:
+    """A calculated measurement's tag is its own: nothing adopts it."""
+    from brewerypi.services.event_frame_attributes import check_tag_shareable
+
+    check_tag_shareable(session, tag)
 
 
 def _check_type_compatible(

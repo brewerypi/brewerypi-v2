@@ -274,6 +274,18 @@ def event_frame_attribute_template_dict(
         "default_end_lookup_value_id": t.default_end_lookup_value_id,
         "is_property": t.is_property,
         "is_required": t.is_required,
+        "is_calculated": t.is_calculated,
+        "calculation": t.calculation,
+        # What each name in the formula stands for, so a renamed input
+        # reads plainly: "Gravity = Apparent Extract".
+        "inputs": [
+            {
+                "variable": row.variable,
+                "attribute_template_id": row.input_template_id,
+                "name": row.input_template.name,
+            }
+            for row in t.calculation_inputs
+        ],
     }
 
 

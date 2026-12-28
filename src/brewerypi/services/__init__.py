@@ -13,6 +13,12 @@ from brewerypi.services.areas import (
     list_areas,
     update_area,
 )
+from brewerypi.services.calculations import (
+    calculated_template_for_tag,
+    calculation_inputs,
+    calculations_using,
+    check_calculation,
+)
 from brewerypi.services.default_measurement_units import (
     DEFAULT_MEASUREMENT_UNITS,
     add_default_measurement_units,
@@ -184,6 +190,10 @@ __all__ = [
     "attributed_counts",
     "blocking_link",
     "build_tag_name",
+    "calculated_template_for_tag",
+    "calculation_inputs",
+    "calculations_using",
+    "check_calculation",
     "close_event_frame",
     "count_finished_top_level_by_template",
     "count_tag_values",

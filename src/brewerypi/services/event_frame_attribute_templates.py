@@ -16,10 +16,13 @@ commit.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from brewerypi.models import (
+    CalculationInput,
     ElementTemplate,
     EventFrameAttributeTemplate,
     EventFrameTemplate,
@@ -29,6 +32,11 @@ from brewerypi.models import (
     Site,
 )
 from brewerypi.services._validation import clean_name_segment, optional_str
+from brewerypi.services.calculations import (
+    bind_calculation,
+    calculations_using,
+    check_calculation,
+)
 from brewerypi.services.exceptions import (
     ConflictError,
     NotFoundError,
@@ -82,6 +90,8 @@ def create_event_frame_attribute_template(
     default_end_lookup_value_id: int | None = None,
     is_property: bool = False,
     is_required: bool = False,
+    calculation: str | None = None,
+    inputs: Mapping[str, str] | None = None,
 ) -> EventFrameAttributeTemplate:
     """Create an attribute template on an event frame template.
 
@@ -89,6 +99,13 @@ def create_event_frame_attribute_template(
     brand -- stored once per batch instead of on a tag, and is fixed from
     here on. Only a property can be ``is_required``, and a property takes a
     start default at most.
+
+    ``calculation`` makes it calculated, also fixed from here on: a formula
+    over other attributes of the batch type, such as ``(OE - Gravity) / OE
+    * 100``, whose names ``inputs`` binds (see
+    ``services.calculations.check_calculation``). A calculated attribute is
+    numeric, never required, takes no defaults, and is never entered by
+    hand.
     """
     name = clean_name_segment(name, "name", 45)
     event_frame_template = session.get(
@@ -123,6 +140,30 @@ def create_event_frame_attribute_template(
     )
     if not is_property:
         _check_exclusive_equipment(session, event_frame_template)
+    if calculation is not None:
+        _check_calculated_rules(
+            name,
+            lookup_id,
+            is_required,
+            (
+                default_start_value,
+                default_end_value,
+                default_start_lookup_value_id,
+                default_end_lookup_value_id,
+            ),
+        )
+        calculation, bound = check_calculation(
+            session,
+            event_frame_template_id,
+            name,
+            bool(is_property),
+            calculation,
+            inputs,
+        )
+    elif inputs:
+        raise ValidationError(
+            "inputs belong to a calculation; give the formula too"
+        )
     template = EventFrameAttributeTemplate(
         event_frame_template_id=event_frame_template_id,
         name=name,
@@ -135,9 +176,17 @@ def create_event_frame_attribute_template(
         default_end_lookup_value_id=default_end_lookup_value_id,
         is_property=bool(is_property),
         is_required=bool(is_required),
+        is_calculated=calculation is not None,
+        calculation=calculation,
     )
     session.add(template)
     session.flush()
+    if calculation is not None:
+        template.calculation_inputs.extend(
+            CalculationInput(variable=v, input_template_id=t.id)
+            for v, t in bound.items()
+        )
+        session.flush()
     if template.is_property:
         return template  # a property has no tag to wire
     # Retroactively wire onto every element instancing the event frame
@@ -162,18 +211,53 @@ def update_event_frame_attribute_template(
     default_end_lookup_value_id: int
     | None = _UNSET,  # type: ignore[assignment]
     is_required: bool | None = None,
+    calculation: str | None = None,
+    inputs: Mapping[str, str] | None = None,
 ) -> EventFrameAttributeTemplate:
     """Update name/description, the default values, and/or is_required.
 
-    Changing the type (lookup vs numeric), or whether it is a property, is
-    not supported here. Making a property required applies to batches
-    started from then on. Each default
+    Changing the type (lookup vs numeric), whether it is a property, or
+    whether it is calculated, is not supported here. Making a property
+    required applies to batches started from then on. Each default
     accepts a value (set), ``None`` (clear), or is omitted (unchanged); any
     default change re-validates the whole default set against the type.
+
+    A calculated template's ``calculation`` and ``inputs`` can be changed
+    together: giving either re-checks and re-binds the formula (``inputs``
+    alone re-binds the current formula). Renaming an input never needs
+    this; the binding follows it.
     """
     template = get_event_frame_attribute_template(
         session, attribute_template_id
     )
+    if (calculation is not None or inputs) and not template.is_calculated:
+        raise ValidationError(
+            f"{template.name} is not calculated, so it has no formula; "
+            "whether an attribute is calculated is fixed when it is created"
+        )
+    if template.is_calculated and (
+        is_required
+        or any(
+            v is not _UNSET and v is not None
+            for v in (
+                default_start_value,
+                default_end_value,
+                default_start_lookup_value_id,
+                default_end_lookup_value_id,
+            )
+        )
+    ):
+        _check_calculated_rules(
+            template.name,
+            None,
+            bool(is_required),
+            (
+                default_start_value,
+                default_end_value,
+                default_start_lookup_value_id,
+                default_end_lookup_value_id,
+            ),
+        )
     if name is not None:
         new_name = clean_name_segment(name, "name", 45)
         _check_unique(
@@ -218,6 +302,13 @@ def update_event_frame_attribute_template(
             template.default_end_lookup_value_id,
         )
         template.is_required = bool(is_required)
+    if calculation is not None or inputs:
+        bind_calculation(
+            session,
+            template,
+            calculation if calculation is not None else template.calculation,
+            inputs,
+        )
     session.flush()
     return template
 
@@ -229,11 +320,21 @@ def delete_event_frame_attribute_template(
 
     A property's values go with it (callers preview how many batches hold
     one with ``property_count``); a measurement's wiring is unwired, which
-    leaves tags with readings standing.
+    leaves tags with readings standing. Refused while a calculation uses it
+    (delete or change that formula first); a calculated template takes its
+    formula's bindings with it.
     """
     template = get_event_frame_attribute_template(
         session, attribute_template_id
     )
+    users = calculations_using(session, attribute_template_id)
+    if users:
+        raise ValidationError(
+            f"{template.name} can't be deleted while "
+            f"{', '.join(t.name for t in users)} "
+            f"{'is' if len(users) == 1 else 'are'} calculated from it; "
+            "delete or change that formula first"
+        )
     from brewerypi.services.event_frame_attributes import (
         list_event_frame_attributes,
         unwire_event_frame_attribute,
@@ -265,6 +366,30 @@ def _check_property_rules(
         raise ValidationError(
             "a property has one value for the whole batch, so it takes a "
             "start default at most, not an end default"
+        )
+
+
+def _check_calculated_rules(
+    name: str,
+    lookup_id: int | None,
+    is_required: bool,
+    defaults: tuple,
+) -> None:
+    """A calculated attribute is numeric and never entered by hand."""
+    if lookup_id is not None:
+        raise ValidationError(
+            f"{name} can't be both calculated and chosen from a list; a "
+            "formula gives a number"
+        )
+    if is_required:
+        raise ValidationError(
+            f"{name} is calculated, so it can't be required: nobody enters "
+            "it, and a batch can't wait for it to start"
+        )
+    if any(v is not None and v is not _UNSET for v in defaults):
+        raise ValidationError(
+            f"{name} is calculated, so it takes no start or end default: "
+            "its values come only from its formula"
         )
 
 

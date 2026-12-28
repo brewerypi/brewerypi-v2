@@ -1,5 +1,9 @@
 """Tests for event frame attribute wiring (element-scoped)."""
 
+# The world fixture is imported from the calculations' tests, and a test
+# naming it as a parameter "redefines" it.
+# ruff: noqa: F811
+
 import datetime
 
 import pytest
@@ -9,6 +13,7 @@ from sqlalchemy.orm import Session
 from brewerypi.database import Base
 from brewerypi.models import (
     Area,
+    Element,
     Enterprise,
     EventFrameAttribute,
     Lookup,
@@ -17,6 +22,7 @@ from brewerypi.models import (
     TagValue,
 )
 from brewerypi.services import (
+    ConflictError,
     ValidationError,
     create_element,
     create_element_attribute_template,
@@ -31,7 +37,9 @@ from brewerypi.services import (
     unwire_element_attribute,
     unwire_event_frame_attribute,
     update_element,
+    wire_event_frame_attribute,
 )
+from tests.test_services_calculations import ADF, adf, world  # noqa: F401
 
 _TS = datetime.datetime(2026, 7, 1, 6, 0, 0)
 
@@ -219,3 +227,46 @@ def test_delete_attribute_template_unwires(ctx):
     delete_event_frame_attribute_template(session, at.id)
     assert session.scalars(select(EventFrameAttribute)).all() == []
     assert _tag_names(session) == set()
+
+
+# -- a calculated measurement's tag is its own ------------------------------
+
+def test_a_calculated_measurement_does_not_adopt_an_existing_tag(world):
+    session, ids = world
+    create_tag(
+        session, ids["area"], "FV1.ADF",
+        measurement_unit_id=ids["units"]["%"],
+    )
+    with pytest.raises(ConflictError) as refused:
+        adf(session, ids)
+    assert "needs a tag of its own" in str(refused.value)
+
+
+def test_nothing_else_adopts_a_calculated_measurements_tag(world):
+    session, ids = world
+    template = adf(session, ids)
+    tag_id = list_event_frame_attributes(
+        session, event_frame_attribute_template_id=template.id
+    )[0].tag_id
+    # a same-named measurement on the equipment would adopt FV1.ADF
+    with pytest.raises(ConflictError) as refused:
+        create_element_attribute_template(
+            session, ids["fermenter"], "ADF",
+            measurement_unit_id=ids["units"]["%"],
+        )
+    assert "ADF, which is calculated" in str(refused.value)
+    # nor can it be wired by hand to another batch measurement
+    other = create_event_frame_attribute_template(
+        session, ids["fermentation"], "Attenuation",
+        measurement_unit_id=ids["units"]["%"],
+    )
+    unwire_event_frame_attribute(
+        session,
+        list_event_frame_attributes(
+            session, event_frame_attribute_template_id=other.id
+        )[0].id,
+    )
+    with pytest.raises(ConflictError):
+        wire_event_frame_attribute(
+            session, session.get(Element, ids["fv1"]), other, tag_id=tag_id
+        )

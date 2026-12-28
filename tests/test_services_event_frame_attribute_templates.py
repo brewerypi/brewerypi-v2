@@ -1,11 +1,22 @@
 """Tests for event frame attribute template services and guard extensions."""
 
+# The world fixture is imported from the calculations' tests, and a test
+# naming it as a parameter "redefines" it.
+# ruff: noqa: F811
+
 import pytest
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
 from brewerypi.database import Base
-from brewerypi.models import Enterprise, Lookup, LookupValue, Site
+from brewerypi.models import (
+    CalculationInput,
+    Enterprise,
+    Lookup,
+    LookupValue,
+    Site,
+    Tag,
+)
 from brewerypi.services import (
     ConflictError,
     NotFoundError,
@@ -15,13 +26,16 @@ from brewerypi.services import (
     create_event_frame_template,
     create_measurement_unit,
     delete_event_frame_attribute_template,
+    delete_event_frame_template,
     delete_lookup,
     delete_lookup_value,
     delete_measurement_unit,
     get_event_frame_attribute_template,
     list_event_frame_attribute_templates,
+    list_event_frame_attributes,
     update_event_frame_attribute_template,
 )
+from tests.test_services_calculations import ADF, adf, world  # noqa: F401
 
 
 @pytest.fixture
@@ -291,3 +305,171 @@ def test_a_measurement_on_exclusive_equipment_is_allowed(ctx):
         session, ids["ef"], "Gravity", measurement_unit_id=ids["unit"]
     )
     assert gravity.is_property is False
+
+
+# -- calculated attributes ---------------------------------------------------
+#
+# A formula over the batch type's other attributes; written only by the
+# calculation engine. Checking the formula itself is tested with
+# ``services.calculations``; these cover creating, changing and deleting.
+
+def test_a_calculated_measurement_is_stored_bound_and_wired(world):
+    session, ids = world
+    template = adf(session, ids)
+    assert template.is_calculated is True
+    assert template.calculation == ADF
+    assert [(row.variable, row.input_template_id)
+            for row in template.calculation_inputs] == [
+        ("Gravity", ids["Gravity"]), ("OE", ids["OE"])
+    ]
+    # it is a measurement, so FV1 gets a tag of its own for it
+    [wiring] = list_event_frame_attributes(
+        session, event_frame_attribute_template_id=template.id
+    )
+    assert wiring.owns_tag is True
+    assert session.get(Tag, wiring.tag_id).name == "FV1.ADF"
+
+
+def test_a_calculated_property_has_no_tag(world):
+    session, ids = world
+    extract = create_event_frame_attribute_template(
+        session, ids["fermentation"], "Extract", is_property=True,
+        calculation="Batch_size * OE",
+    )
+    assert extract.is_calculated and extract.is_property
+    assert list_event_frame_attributes(
+        session, event_frame_attribute_template_id=extract.id
+    ) == []
+
+
+@pytest.mark.parametrize(
+    "extra, refused_for",
+    [
+        ({"lookup_id": "status_list"}, "chosen from a list"),
+        ({"is_property": True, "is_required": True}, "can't be required"),
+        ({"default_start_value": 0.0}, "no start or end default"),
+        ({"default_end_value": 80.0}, "no start or end default"),
+    ],
+)
+def test_a_calculated_attribute_is_numeric_and_never_entered(
+    world, extra, refused_for
+):
+    session, ids = world
+    if extra.get("lookup_id") == "status_list":
+        extra = {"lookup_id": ids["status_list"]}
+    with pytest.raises(ValidationError) as refused:
+        create_event_frame_attribute_template(
+            session, ids["fermentation"], "X",
+            calculation="OE * 2" if extra.get("is_property") else ADF,
+            **extra,
+        )
+    assert refused_for in str(refused.value)
+
+
+def test_a_refused_formula_creates_nothing(world):
+    session, ids = world
+    before = len(list_event_frame_attribute_templates(
+        session, ids["fermentation"]
+    ))
+    with pytest.raises(ValidationError):
+        create_event_frame_attribute_template(
+            session, ids["fermentation"], "ADF", calculation="(OE - FG) / OE"
+        )
+    assert len(list_event_frame_attribute_templates(
+        session, ids["fermentation"]
+    )) == before
+
+
+def test_inputs_without_a_formula_are_refused(world):
+    session, ids = world
+    with pytest.raises(ValidationError) as refused:
+        create_event_frame_attribute_template(
+            session, ids["fermentation"], "X", inputs={"a": "OE"}
+        )
+    assert "give the formula too" in str(refused.value)
+
+
+def test_changing_the_formula_rebinds_it(world):
+    session, ids = world
+    template = adf(session, ids)
+    update_event_frame_attribute_template(
+        session, template.id,
+        calculation="(oe - ae) / oe * 100",
+        inputs={"oe": "OE", "ae": "Gravity"},
+    )
+    assert template.calculation == "(oe - ae) / oe * 100"
+    assert [row.variable for row in template.calculation_inputs] == \
+        ["ae", "oe"]
+
+
+def test_a_refused_change_keeps_the_formula(world):
+    session, ids = world
+    template = adf(session, ids)
+    with pytest.raises(ValidationError):
+        update_event_frame_attribute_template(
+            session, template.id, calculation="Gravity * SG"
+        )
+    session.refresh(template)
+    assert template.calculation == ADF
+
+
+def test_only_a_calculated_attribute_has_a_formula_to_change(world):
+    session, ids = world
+    with pytest.raises(ValidationError) as refused:
+        update_event_frame_attribute_template(
+            session, ids["Gravity"], calculation="SG * 1"
+        )
+    assert "fixed when it is created" in str(refused.value)
+
+
+def test_a_calculated_attribute_takes_no_default_or_requirement_later(
+    world,
+):
+    session, ids = world
+    template = adf(session, ids)
+    with pytest.raises(ValidationError):
+        update_event_frame_attribute_template(
+            session, template.id, default_start_value=0.0
+        )
+    extract = create_event_frame_attribute_template(
+        session, ids["fermentation"], "Extract", is_property=True,
+        calculation="Batch_size * OE",
+    )
+    with pytest.raises(ValidationError):
+        update_event_frame_attribute_template(
+            session, extract.id, is_required=True
+        )
+
+
+def test_renaming_an_input_keeps_the_formula_working(world):
+    session, ids = world
+    template = adf(session, ids)
+    update_event_frame_attribute_template(
+        session, ids["Gravity"], name="Apparent extract"
+    )
+    names = {row.variable: row.input_template.name
+             for row in template.calculation_inputs}
+    assert names == {"Gravity": "Apparent extract", "OE": "OE"}
+    assert template.calculation == ADF
+
+
+def test_an_input_cannot_be_deleted_while_a_formula_uses_it(world):
+    session, ids = world
+    template = adf(session, ids)
+    with pytest.raises(ValidationError) as refused:
+        delete_event_frame_attribute_template(session, ids["OE"])
+    assert "while ADF is calculated from it" in str(refused.value)
+    # the calculation goes with its bindings, and then the input can too
+    delete_event_frame_attribute_template(session, template.id)
+    assert session.scalars(select(CalculationInput)).all() == []
+    delete_event_frame_attribute_template(session, ids["OE"])
+
+
+def test_deleting_the_batch_type_takes_formulas_and_inputs_together(world):
+    session, ids = world
+    adf(session, ids)
+    delete_event_frame_template(session, ids["fermentation"])
+    assert session.scalars(select(CalculationInput)).all() == []
+    assert list_event_frame_attribute_templates(
+        session, ids["fermentation"]
+    ) == []
