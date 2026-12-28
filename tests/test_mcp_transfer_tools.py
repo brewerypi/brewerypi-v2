@@ -40,8 +40,12 @@ def seeded(tmp_path, monkeypatch):
         )
         fv_t = create_element_template(session, site.id, "Fermenter")
         brew_t = create_event_frame_template(session, bh_t.id, "Brew")
-        ko_t = create_event_frame_template(session, bh_t.id, "Knockout")
         ferm_t = create_event_frame_template(session, fv_t.id, "Fermentation")
+        ko_t = create_event_frame_template(
+            session, bh_t.id, "Knockout",
+            allowed_source_template_ids=[brew_t.id],
+            allowed_destination_template_ids=[ferm_t.id],
+        )
         bh = create_element(session, bh_t.id, "BH1", tag_area_id=area.id)
         fv = create_element(session, fv_t.id, "FV01", tag_area_id=area.id)
         # a wort cooler inside the brewhouse, whose step draws from its brew
@@ -54,6 +58,7 @@ def seeded(tmp_path, monkeypatch):
         cool_t = create_event_frame_template(
             session, wc_t.id, "Wort cooling",
             step_order=1, parent_id=brew_t.id, parent_flow="source",
+            allowed_destination_template_ids=[ferm_t.id],
         )
         session.commit()
         ids = {

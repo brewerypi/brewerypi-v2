@@ -114,9 +114,24 @@ def event_frame_template_dict(t: EventFrameTemplate) -> dict:
         "parent_id": t.parent_id,
         "step_order": t.step_order,
         "parent_flow": t.parent_flow,
+        "allowed_sources": _allowed_ends(t, "source"),
+        "allowed_destinations": _allowed_ends(t, "destination"),
         "name": t.name,
         "description": t.description,
     }
+
+
+def _allowed_ends(t: EventFrameTemplate, role: str) -> list[dict]:
+    # Several kinds of equipment can each have a "Cleaning", so the
+    # equipment is named too.
+    return [
+        {
+            "event_frame_template_id": other.id,
+            "name": other.name,
+            "element_template_name": other.element_template.name,
+        }
+        for other in services.allowed_flow_templates(t, role)
+    ]
 
 
 def event_frame_dict(session: Session, f: EventFrame) -> dict:

@@ -14,7 +14,7 @@
   </label>
   <input type="hidden" name="started_at_exact" value="{{ started_at_exact }}">
   {{ property_fields(props) }}
-  {% if props and template.parent_flow != "source" %}<p class="muted">Left blank, {{ "a property is" if props|length > 1 else props[0].name ~ " is" }} taken from the source batch, if it has one.</p>{% endif %}
+  {% if props and "source" in ends %}<p class="muted">Left blank, {{ "a property is" if props|length > 1 else props[0].name ~ " is" }} taken from the source batch, if it has one.</p>{% endif %}
   {% if template.parent_id %}
   <label class="field" for="parent_id">Part of
     <select id="parent_id" name="parent_id" required>
@@ -24,27 +24,27 @@
   </label>
   {% if not parents %}<p class="warn">Nothing it could belong to is running. Start that batch first.</p>{% endif %}
   {% endif %}
-  {% if template.parent_flow != "source" %}
+  {% if template.parent_flow == "source" %}
+  <p class="muted">Its source is the batch it's part of.</p>
+  {% elif "source" in ends %}
   <label class="field" for="source_id">Source (optional)
     <select id="source_id" name="source_id">
       <option value="">No source</option>
-      {% for choice in ends %}<option value="{{ choice.id }}"{% if choice.id|string == source_id %} selected{% endif %}>{{ choice.label }}</option>{% endfor %}
+      {% for choice in ends.source %}<option value="{{ choice.id }}"{% if choice.id|string == source_id %} selected{% endif %}>{{ choice.label }}</option>{% endfor %}
     </select>
   </label>
-  {% else %}
-  <p class="muted">Its source is the batch it's part of.</p>
   {% endif %}
-  {% if template.parent_flow != "destination" %}
+  {% if template.parent_flow == "destination" %}
+  <p class="muted">Its destination is the batch it's part of.</p>
+  {% elif "destination" in ends %}
   <label class="field" for="destination_id">Destination (optional)
     <select id="destination_id" name="destination_id">
       <option value="">No destination, or not known yet</option>
-      {% for choice in ends %}<option value="{{ choice.id }}"{% if choice.id|string == destination_id %} selected{% endif %}>{{ choice.label }}</option>{% endfor %}
+      {% for choice in ends.destination %}<option value="{{ choice.id }}"{% if choice.id|string == destination_id %} selected{% endif %}>{{ choice.label }}</option>{% endfor %}
     </select>
   </label>
-  {% else %}
-  <p class="muted">Its destination is the batch it's part of.</p>
   {% endif %}
-  <p class="muted">For a source or destination, the batches at both ends must already be running at the start time. You can add the receiving batch later.</p>
+  {% if ends %}<p class="muted">A {{ ends|join(" or ") }} must already be running at the start time.{% if "destination" in ends %} You can add the receiving batch later.{% endif %}</p>{% endif %}
   {{ save("Start batch", token, warnings, accepted, "/equipment/" ~ element.id) }}
 </form>
 {% endblock %}

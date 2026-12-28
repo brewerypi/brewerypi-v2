@@ -169,6 +169,10 @@ delete guards.
   The rule makes frame boundaries a convention: a brew must stay open until
   its wort has left and the fermentation must already be open — see
   `docs/design-decisions.md` before loosening it.
+  ALLOWED ENDS: a link being MADE must be to a batch type the template
+  allows at that end (`EventFrameTemplateFlow`); none listed = that end
+  can't be linked. Links already recorded are never re-checked for this, and
+  can always be cleared.
   IMPLIED ENDS: a transfer that is a step INSIDE the batch at one end (Wort
   cooling in a Brew, Yeast pitch in a Wort cooling) has that end fixed by its
   template's `parent_flow`. `_apply_parent_flow` writes the parent in on
@@ -206,6 +210,15 @@ delete guards.
   lifecycle. Changing it never rewrites existing frames. The A1 nesting
   mirror, `default_start/end` attribute values and the instance side are
   built — see the event frame LIFECYCLE entry above.
+- `EventFrameTemplateFlow` (`event_frame_template_flows`): one batch type
+  allowed at one end (`role` = `source`/`destination`) of a template's
+  transfers. Set as whole lists through `create_`/
+  `update_event_frame_template` (`allowed_source_template_ids`,
+  `allowed_destination_template_ids`; None leaves, `[]` clears), read with
+  `services.allowed_flow_templates(template, role)`. Same site only; an end
+  `parent_flow` fills in never has rows. Rows go when either template does.
+  Test fixtures must allow what they link. See *Rules* under transfer
+  frames in `docs/design-decisions.md`.
 - `EventFrameAttributeTemplate`: an attribute on an `event_frame_template` —
   same type pattern as `ElementAttributeTemplate` (lookup/numeric/neither,
   same-enterprise, unique per template) plus `default_start_value`/
@@ -440,7 +453,7 @@ with PK `EnterpriseId` and FK `SiteId` — to `enterprises` / `id` / `enterprise
   server-wide user fields). Out of scope = "not found" (no leak); visible
   but forbidden = PermissionDeniedError. Every MCP tool carries
   `@_guard(arg=(Model, LEVEL), ...)` (`superuser=True` for superuser-only)
-  checking each id it names; list tools carry `@_guard()` and filter with
+  checking each id it names (every id of a list argument); list tools carry `@_guard()` and filter with
   `_visible`. `test_every_tool_is_guarded` fails any tool without one --
   a new tool must declare its access. Cross-row rules (same site/
   enterprise) stay in the services, which is why checking the named rows
@@ -495,6 +508,11 @@ with PK `EnterpriseId` and FK `SiteId` — to `enterprises` / `id` / `enterprise
   the same transaction (all or nothing). Each step run's measurements sit
   under it: boxes while running, a summary once finished. A step's
   breadcrumb goes through its parent batch (`navigation.batch_page_trail`).
+- Web sources and destinations: the start form and the transfer page show an
+  end only when the batch type allows something there, listing only those
+  types; `batch_actions.linkable_ends` decides it for a batch, and also
+  counts an end already linked so it can be cleared. No such end = no
+  Source / Destination button.
 - Web reading pages (`web/readings.py`, helpers in `web/measurements.py`):
   equipment lists its element attributes; an area page lists its STANDALONE
   tags (`services.list_standalone_tags`: wired to no element or event frame

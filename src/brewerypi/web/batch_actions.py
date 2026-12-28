@@ -274,10 +274,40 @@ def _all_descendants(session: Session, frame: EventFrame) -> int:
     return len(children) + sum(_all_descendants(session, c) for c in children)
 
 
+def linkable_ends(
+    session: Session, template: EventFrameTemplate, frame: EventFrame
+) -> list[str]:
+    """The ends of this batch there is anything to do about.
+
+    One its batch type allows something at, or one already linked: a link
+    recorded before the rule changed still has to be clearable, because it
+    keeps the batch it points at from being deleted.
+    """
+    implied = template.parent_flow if frame.parent_id else None
+    held = {
+        "source": frame.source_event_frame_id,
+        "destination": frame.destination_event_frame_id,
+    }
+    return [
+        role
+        for role in ("source", "destination")
+        if role != implied
+        and (
+            held[role] is not None
+            or services.allowed_flow_templates(template, role)
+        )
+    ]
+
+
 def _transfer_choices(
-    session: Session, user: CurrentUser, frame: EventFrame
+    session: Session,
+    user: CurrentUser,
+    frame: EventFrame,
+    template: EventFrameTemplate,
+    role: str,
 ) -> list[dict]:
-    """Batches this one could flow between: running throughout its window.
+    """Batches that could be this one's ``role``: of a type allowed there,
+    and running throughout its window.
 
     The service is what enforces this. Filtering here only keeps choices
     that would be refused off the list.
@@ -286,6 +316,9 @@ def _transfer_choices(
     candidates = services.list_event_frames(
         session,
         site_id=_site_id(session, element),
+        event_frame_template_ids=[
+            t.id for t in services.allowed_flow_templates(template, role)
+        ],
         limit=_TRANSFER_CHOICES,
     )
     keep = []
@@ -297,6 +330,17 @@ def _transfer_choices(
         ):
             continue
         keep.append(_choice(session, other))
+    # What is already recorded stays offered even if it no longer fits, or
+    # the form would silently clear it.
+    current = (
+        frame.source_event_frame_id
+        if role == "source"
+        else frame.destination_event_frame_id
+    )
+    if current and all(c["id"] != current for c in keep):
+        row = session.get(EventFrame, current)
+        if access.visible(session, user, [row]):
+            keep.append(_choice(session, row))
     return keep
 
 
@@ -339,16 +383,25 @@ def create_router(session_factory: Callable[[], Session]) -> APIRouter:
                     ),
                 )
             ]
-        site_batches = access.visible(
-            session,
-            user,
-            services.list_event_frames(
-                session,
-                site_id=_site_id(session, element),
-                open_only=True,
-            ),
-        )
-        ends = [_choice(session, f) for f in site_batches]
+        # An end is offered only if the batch type allows something there.
+        ends = {}
+        for role in ("source", "destination"):
+            allowed = services.allowed_flow_templates(template, role)
+            if not allowed:
+                continue
+            ends[role] = [
+                _choice(session, f)
+                for f in access.visible(
+                    session,
+                    user,
+                    services.list_event_frames(
+                        session,
+                        site_id=_site_id(session, element),
+                        open_only=True,
+                        event_frame_template_ids=[t.id for t in allowed],
+                    ),
+                )
+            ]
         return page(
             request,
             "batch_start.html",
@@ -801,17 +854,10 @@ def create_router(session_factory: Callable[[], Session]) -> APIRouter:
             EventFrameTemplate, frame.event_frame_template_id
         )
         implied = template.parent_flow if frame.parent_id else None
-        choices = _transfer_choices(session, user, frame)
-        # What is already recorded stays offered even if it no longer fits,
-        # or the form would silently clear it.
-        for current in (
-            frame.source_event_frame_id,
-            frame.destination_event_frame_id,
-        ):
-            if current and all(c["id"] != current for c in choices):
-                row = session.get(EventFrame, current)
-                if access.visible(session, user, [row]):
-                    choices.append(_choice(session, row))
+        choices = {
+            role: _transfer_choices(session, user, frame, template, role)
+            for role in linkable_ends(session, template, frame)
+        }
         parent = _optional_frame(session, frame.parent_id)
         return page(
             request,

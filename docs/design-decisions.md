@@ -11,7 +11,8 @@ reading the code and reading this page cannot quietly disagree.
 
 ## Transfer frames and batch lineage
 
-**Status: built.** Columns on `event_frames`, `parent_flow` on
+**Status: built.** Columns on `event_frames`, `event_frame_template_flows`
+for what each end may be, `parent_flow` on
 `event_frame_templates`, flow rules in `services/event_frames.py`, the graph
 walk in `services/lineage.py`, and the `link_transfer` /
 `trace_batch_lineage` tools on the operator tier.
@@ -73,7 +74,7 @@ Mashing inside a Brew) and is governed by the A1 mirror rule. Source and
 destination are *flow* between siblings. Two different relationships with two
 different rule sets; conflating them would break A1.
 
-**Available on any frame, not a special "transfer" template.** A direct
+**Available on any batch type, not a special "transfer" template.** A direct
 FV -> BBT rack with no equipment in the path can just set `source` on the
 conditioning frame, with no ceremonial transfer frame. A dedicated transfer
 frame earns its place when real equipment is involved, or when splitting or
@@ -129,6 +130,35 @@ this one place.
 Changing a template's `parent_flow` never rewrites frames that already exist.
 They keep the links they were given and pick the rule up the next time
 `link_transfer` touches them.
+
+**Each end may only be a batch type its template allows.** Any two batches
+at a site used to be linkable if their times fit, so a Brew could have a
+Color analysis as its source. `event_frame_template_flows` now lists, per
+template and end, the batch types that end may be. A Wort cooling allows
+Brew as its source and Fermentation as its destination; Brew and
+Fermentation list nothing.
+
+- *An empty end can't be linked*, and the web doesn't show it. The
+  alternative, empty meaning "anything", would keep offering a source and
+  destination on every Brew until someone configured it not to.
+- *The rule is about the batch holding the link.* A Fermentation lists
+  nothing and is still where wort coolings go. Racking straight from a
+  fermenter to a brite tank puts the source on the Conditioning, so that is
+  the type that allows Fermentation.
+- *An end `parent_flow` fills in has no list*, because it isn't a choice.
+  Setting `parent_flow` empties it. Clearing `parent_flow` doesn't bring a
+  list back: say what the end may be.
+- *The two ends are separate lists, not pairs.* A centrifuge that also sends
+  beer back lists Fermentation and Conditioning at both ends, which also
+  permits a fermentation-to-fermentation run. Pairs would forbid it, at the
+  cost of a destination list that changes with the source.
+- *Only a link being made is checked.* One recorded before the lists changed
+  stays, survives edits to its times, and is still shown so it can be
+  cleared, because it blocks deleting the batch it points at.
+- *Deleting a batch type drops the rules naming it.* They are configuration,
+  not history, and a type with batches can't be deleted anyway.
+- The migration allowed every pair already linked. Types a site had set up
+  but never linked had to be added by hand.
 
 **Timing is contained at both ends.** A transfer's window must sit *within*
 each endpoint's window: beer cannot leave a batch that had not started or had

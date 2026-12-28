@@ -34,6 +34,7 @@ from brewerypi.services import (
     list_event_frames,
     reopen_event_frame,
     update_event_frame,
+    update_event_frame_template,
 )
 
 
@@ -795,6 +796,9 @@ def test_deleting_the_transfer_itself_is_allowed(brew_and_ferm):
 def test_deleting_a_parent_refused_when_a_child_is_linked(ctx):
     """The guard looks at the whole subtree a delete would take with it."""
     session, ids = ctx
+    update_event_frame_template(
+        session, ids["brew_t"], allowed_source_template_ids=[ids["mash_t"]]
+    )
     brew = create_event_frame(
         session, ids["bh"], ids["brew_t"], "Brew #1", started_at=D(17, 6)
     )
@@ -1070,3 +1074,50 @@ def test_list_pages_through_history_without_repeats(ctx):
     third = list_event_frames(session, limit=2, offset=4)
     assert first + second + third == newest_first
 
+
+
+# -- which batch types an end may be ----------------------------------------
+
+def test_an_end_with_no_types_allowed_cannot_be_linked(brew_and_ferm):
+    """Brew and Fermentation list none, so neither can hold a link."""
+    session, ids, brew, ferm = brew_and_ferm
+    with pytest.raises(
+        ValidationError, match="Fermentation batches can't have a source"
+    ):
+        link_transfer(session, ferm.id, source_event_frame_id=brew.id)
+    with pytest.raises(
+        ValidationError, match="Brew batches can't have a destination"
+    ):
+        create_event_frame(
+            session, ids["bh1"], ids["brew_t"], "Brew #2",
+            started_at=D(17, 7), destination_event_frame_id=ferm.id,
+        )
+
+
+def test_an_end_of_a_type_not_allowed_is_refused(brew_and_ferm):
+    """Said before anything about times, which wouldn't help."""
+    session, ids, brew, ferm = brew_and_ferm
+    with pytest.raises(ValidationError) as refused:
+        knockout(session, ids, ferm.id, None, end=D(17, 9, 30))
+    assert str(refused.value) == (
+        'Fermentation "FV01 B123" can\'t be the source of a Knockout batch. '
+        "Allowed: Brew."
+    )
+
+
+def test_a_link_outlives_the_rule_that_allowed_it(brew_and_ferm):
+    session, ids, brew, ferm = brew_and_ferm
+    ko = knockout(session, ids, brew.id, ferm.id, end=D(17, 9, 30))
+    update_event_frame_template(
+        session, ids["knockout_t"],
+        allowed_source_template_ids=[],
+        allowed_destination_template_ids=[],
+    )
+    # moving its times, or the other end, doesn't trip over it
+    update_event_frame(session, ko.id, ended_at=D(17, 9, 45))
+    link_transfer(session, ko.id, source_event_frame_id=None)
+    assert ko.destination_event_frame_id == ferm.id
+    link_transfer(session, ko.id, destination_event_frame_id=None)
+    # but once cleared it can't be put back
+    with pytest.raises(ValidationError, match="can't have a destination"):
+        link_transfer(session, ko.id, destination_event_frame_id=ferm.id)

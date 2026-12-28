@@ -28,6 +28,7 @@ from brewerypi.services import (
     create_membership,
     create_user,
     update_element,
+    update_event_frame_template,
 )
 from brewerypi.web.app import create_app
 from brewerypi.web.auth import Settings, SignIn
@@ -95,6 +96,16 @@ def world(tmp_path):
         )
         fermentation = create_event_frame_template(
             s, fermenter.id, "Fermentation"
+        )
+        update_event_frame_template(
+            s, cooling.id, allowed_destination_template_ids=[fermentation.id]
+        )
+        # Fermenter to fermenter, with no equipment in between.
+        update_event_frame_template(
+            s,
+            fermentation.id,
+            allowed_source_template_ids=[fermentation.id],
+            allowed_destination_template_ids=[fermentation.id],
         )
         bh1 = create_element(s, brewhouse.id, "BH1")
         wc1 = create_element(s, cooler.id, "WC1", parent_id=bh1.id)
@@ -896,6 +907,78 @@ def test_an_implied_transfer_end_stays_fixed(client, world):
     linked = _frame(factory, cool_id)
     assert linked.source_event_frame_id == brew_id
     assert linked.destination_event_frame_id == ids["running"]
+
+
+def test_a_type_with_no_ends_allowed_is_not_offered_any(client, world):
+    factory, ids = world
+    with factory() as s:
+        brew = create_event_frame(
+            s, ids["bh1"], ids["brew"], "Brew 7", started_at=_at(20)
+        )
+        s.commit()
+        brew_id = brew.id
+    start = client.get(
+        f"/equipment/{ids['bh1']}/start", params={"type_id": ids["brew"]}
+    ).text
+    assert 'name="source_id"' not in start
+    assert 'name="destination_id"' not in start
+    assert "must already be running" not in start
+    assert "Source / Destination" not in client.get(f"/batches/{brew_id}").text
+    # An old link to the page still explains itself.
+    url = f"/batches/{brew_id}/transfer"
+    page = client.get(url)
+    assert page.status_code == 200
+    assert "Brew batches aren&#39;t set up" in page.text.replace("'", "&#39;")
+    assert 'name="token"' not in page.text
+
+
+def test_only_the_allowed_types_are_listed_at_an_end(client, world):
+    factory, ids = world
+    with factory() as s:
+        brew = create_event_frame(
+            s, ids["bh1"], ids["brew"], "Brew 7", started_at=_at(9)
+        )
+        update_event_frame_template(
+            s, ids["fermentation"],
+            allowed_source_template_ids=[ids["brew"]],
+            allowed_destination_template_ids=[],
+        )
+        s.commit()
+        brew_id = brew.id
+    start = client.get(
+        f"/equipment/{ids['fv03']}/start",
+        params={"type_id": ids["fermentation"]},
+    ).text
+    assert f'<option value="{brew_id}"' in start
+    assert f'<option value="{ids["running"]}"' not in start
+    assert 'name="destination_id"' not in start
+    form = client.get(f"/batches/{ids['running']}/transfer").text
+    assert f'<option value="{brew_id}"' in form
+    assert 'name="destination_id"' not in form
+
+
+def test_a_link_no_longer_allowed_can_still_be_cleared(client, world):
+    factory, ids = world
+    with factory() as s:
+        move = create_event_frame(
+            s, ids["fv03"], ids["fermentation"], "Move", started_at=_at(12),
+            source_event_frame_id=ids["running"],
+        )
+        update_event_frame_template(
+            s, ids["fermentation"],
+            allowed_source_template_ids=[],
+            allowed_destination_template_ids=[],
+        )
+        s.commit()
+        move_id = move.id
+    url = f"/batches/{move_id}/transfer"
+    assert f'href="{url}"' in client.get(f"/batches/{move_id}").text
+    form = client.get(url).text
+    assert f'value="{ids["running"]}" selected' in form
+    assert 'name="destination_id"' not in form
+    assert _press(client, url, {"source_id": ""}).status_code == 303
+    assert _frame(factory, move_id).source_event_frame_id is None
+    assert f'href="{url}"' not in client.get(f"/batches/{move_id}").text
 
 
 # -- deleting --------------------------------------------------------------

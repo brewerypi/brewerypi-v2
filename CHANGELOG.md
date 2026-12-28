@@ -33,6 +33,18 @@ All notable changes to this project are documented here. The format is based on
   properties.
 
 ### Changed
+- A batch can only be linked to kinds of batch its type allows. Each batch
+  type lists what its source and its destination may be
+  (`create_`/`update_event_frame_template`'s new
+  `allowed_source_template_ids` and `allowed_destination_template_ids`): a
+  Wort Cooling comes from a Brew and goes to a Fermentation. An end with
+  none can't be linked, and the web no longer offers it; a batch with
+  neither, such as a Brew, has no Source / Destination button. The lists
+  offer only the allowed kinds. Links already recorded stay and can be
+  cleared. The configuration brief and workbook gain a table of what comes
+  from and goes to what. **Requires `alembic upgrade head`**, which allows
+  every pair of batch types already linked. **Afterwards, review the batch
+  types: any that should be linkable but never have been must be added.**
 - On equipment that runs one batch at a time, a batch can no longer start
   at the very moment the previous one ended, or end at the very moment the
   next one starts: leave at least a second between them. A vessel empties

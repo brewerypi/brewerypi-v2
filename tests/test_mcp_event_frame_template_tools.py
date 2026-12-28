@@ -141,3 +141,26 @@ def test_reads_operator_writes_admin():
         "update_event_frame_template",
         "delete_event_frame_template",
     } <= config
+
+
+def test_allowed_ends_round_trip(seeded):
+    brew = mcp_server.create_event_frame_template(seeded["bh"], "Brew")
+    ferm = mcp_server.create_event_frame_template(
+        seeded["ferm"], "Fermentation",
+        allowed_source_template_ids=[brew["id"]],
+    )
+    assert brew["allowed_sources"] == brew["allowed_destinations"] == []
+    shown = mcp_server.get_event_frame_template(ferm["id"])
+    assert shown["allowed_sources"] == [
+        {
+            "event_frame_template_id": brew["id"],
+            "name": "Brew",
+            "element_template_name": "Brewhouse",
+        }
+    ]
+    renamed = mcp_server.update_event_frame_template(ferm["id"], name="Ferm")
+    assert len(renamed["allowed_sources"]) == 1  # left out, so unchanged
+    cleared = mcp_server.update_event_frame_template(
+        ferm["id"], allowed_source_template_ids=[]
+    )
+    assert cleared["allowed_sources"] == []

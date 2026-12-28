@@ -1,7 +1,7 @@
 """Tests for the event frame template service functions."""
 
 import pytest
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
 from brewerypi.database import Base
@@ -10,6 +10,7 @@ from brewerypi.services import (
     ConflictError,
     NotFoundError,
     ValidationError,
+    allowed_flow_templates,
     create_element_template,
     create_event_frame_template,
     delete_event_frame_template,
@@ -354,3 +355,86 @@ def test_promoting_to_top_level_clears_parent_flow(ctx):
         update_event_frame_template(
             session, cooling.id, parent_flow="source"
         )
+
+
+# -- allowed sources and destinations ---------------------------------------
+
+def _names(template, role):
+    return [t.name for t in allowed_flow_templates(template, role)]
+
+
+def test_allowed_ends_default_to_none_and_are_replaced_whole(ctx):
+    session, ids = ctx
+    brew = create_event_frame_template(session, ids["bh"], "Brew")
+    ferm = create_event_frame_template(session, ids["ferm"], "Fermentation")
+    move = create_event_frame_template(
+        session, ids["ferm"], "Move",
+        allowed_source_template_ids=[ferm.id, brew.id, ferm.id],
+        allowed_destination_template_ids=[ferm.id],
+    )
+    assert _names(brew, "source") == _names(brew, "destination") == []
+    assert _names(move, "source") == ["Brew", "Fermentation"]
+    update_event_frame_template(
+        session, move.id, allowed_source_template_ids=[brew.id, move.id]
+    )
+    session.expire_all()
+    assert _names(move, "source") == ["Brew", "Move"]
+    assert _names(move, "destination") == ["Fermentation"]  # left alone
+    update_event_frame_template(
+        session, move.id, allowed_source_template_ids=[]
+    )
+    session.expire_all()
+    assert _names(move, "source") == []
+
+
+def test_an_end_the_parent_fills_in_has_no_list(ctx):
+    session, ids = ctx
+    brew = create_event_frame_template(session, ids["bh"], "Brew")
+    with pytest.raises(ValidationError, match="always the batch it runs"):
+        create_event_frame_template(
+            session, ids["mm"], "Wort cooling",
+            step_order=1, parent_id=brew.id, parent_flow="source",
+            allowed_source_template_ids=[brew.id],
+        )
+    cooling = create_event_frame_template(
+        session, ids["mm"], "Wort cooling", step_order=1, parent_id=brew.id,
+        allowed_source_template_ids=[brew.id],
+        allowed_destination_template_ids=[brew.id],
+    )
+    update_event_frame_template(session, cooling.id, parent_flow="source")
+    assert _names(cooling, "source") == []
+    assert _names(cooling, "destination") == ["Brew"]
+
+
+def test_allowed_ends_must_exist_at_the_same_site(ctx):
+    session, ids = ctx
+    brew = create_event_frame_template(session, ids["bh"], "Brew")
+    enterprise_id = session.scalars(select(Enterprise.id)).one()
+    other = Site(
+        abbreviation="S2", name="Site 2",
+        enterprise_id=enterprise_id, timezone="UTC",
+    )
+    session.add(other)
+    session.flush()
+    far = create_element_template(session, other.id, "Fermenter")
+    far_ferm = create_event_frame_template(session, far.id, "Fermentation")
+    with pytest.raises(ValidationError, match="at another site"):
+        update_event_frame_template(
+            session, brew.id, allowed_destination_template_ids=[far_ferm.id]
+        )
+    with pytest.raises(NotFoundError):
+        update_event_frame_template(
+            session, brew.id, allowed_destination_template_ids=[9999]
+        )
+
+
+def test_deleting_a_type_takes_the_rules_naming_it(ctx):
+    session, ids = ctx
+    ferm = create_event_frame_template(session, ids["ferm"], "Fermentation")
+    brew = create_event_frame_template(
+        session, ids["bh"], "Brew",
+        allowed_destination_template_ids=[ferm.id],
+    )
+    delete_event_frame_template(session, ferm.id)
+    session.expire_all()
+    assert _names(brew, "destination") == []
