@@ -24,7 +24,9 @@ window on an element; its source/destination self-FKs make it a transfer
 between batches. EventFrameAttributeTemplate defines a batch attribute: a
 measurement, which EventFrameAttribute wires, per element, to the Tag holding
 its readings; or a property (is_property), whose one value per batch is an
-EventFrameProperty -- what the batch is, such as its brand.
+EventFrameProperty -- what the batch is, such as its brand. Either kind may be
+calculated (is_calculated): its formula's names are bound to other attribute
+templates of the same batch type by CalculationInput rows.
 
 Access:  User 1——* Membership *——1 Enterprise  (role operator | admin).
   A Membership covers every site of its enterprise unless has_all_sites is
@@ -555,6 +557,18 @@ class EventFrameAttributeTemplate(Base):
             " AND default_end_lookup_value_id IS NULL)",
             name="property_no_end_default",
         ),
+        CheckConstraint(
+            "(is_calculated AND calculation IS NOT NULL)"
+            " OR (NOT is_calculated AND calculation IS NULL)",
+            name="calculation_matches_flag",
+        ),
+        CheckConstraint(
+            "NOT is_calculated OR (NOT is_required AND lookup_id IS NULL"
+            " AND default_start_value IS NULL AND default_end_value IS NULL"
+            " AND default_start_lookup_value_id IS NULL"
+            " AND default_end_lookup_value_id IS NULL)",
+            name="calculated_is_numeric_without_entry",
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -590,9 +604,23 @@ class EventFrameAttributeTemplate(Base):
     is_required: Mapped[bool] = mapped_column(
         default=False, server_default=text("0")
     )
+    # A calculated attribute is written only by the calculation engine, from
+    # its formula; nobody enters or edits it. Fixed at creation. Numeric, not
+    # required, and without defaults (the CHECKs above). The formula is kept
+    # as written; its names are bound by calculation_inputs.
+    is_calculated: Mapped[bool] = mapped_column(
+        default=False, server_default=text("0")
+    )
+    calculation: Mapped[str | None] = mapped_column(String(500))
 
     event_frame_template: Mapped[EventFrameTemplate] = relationship(
         back_populates="attribute_templates"
+    )
+    calculation_inputs: Mapped[list[CalculationInput]] = relationship(
+        foreign_keys="CalculationInput.event_frame_attribute_template_id",
+        back_populates="calculated_template",
+        cascade="all, delete-orphan",
+        order_by="CalculationInput.variable",
     )
     event_frame_attributes: Mapped[list[EventFrameAttribute]] = relationship(
         back_populates="event_frame_attribute_template",
@@ -701,6 +729,50 @@ class EventFrame(Base):
 
     def __repr__(self) -> str:
         return f"<EventFrame {self.name!r}>"
+
+
+class CalculationInput(Base):
+    """One name in a calculated attribute's formula, bound to its input.
+
+    ADF's ``(OE - Gravity) / OE * 100`` has two: ``OE`` -> the OE property,
+    ``Gravity`` -> the Gravity measurement. Bound by id rather than matched
+    by name, so renaming an input leaves the formula working. The input is
+    RESTRICT: it can't be deleted while a formula uses it. The calculated
+    template takes its inputs with it.
+    """
+
+    __tablename__ = "calculation_inputs"
+    __table_args__ = (
+        UniqueConstraint("event_frame_attribute_template_id", "variable"),
+        CheckConstraint(
+            "input_template_id != event_frame_attribute_template_id",
+            name="not_itself",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    event_frame_attribute_template_id: Mapped[int] = mapped_column(
+        ForeignKey("event_frame_attribute_templates.id"), index=True
+    )
+    variable: Mapped[str] = mapped_column(String(45))
+    input_template_id: Mapped[int] = mapped_column(
+        ForeignKey("event_frame_attribute_templates.id", ondelete="RESTRICT"),
+        index=True,
+    )
+
+    calculated_template: Mapped[EventFrameAttributeTemplate] = relationship(
+        foreign_keys=[event_frame_attribute_template_id],
+        back_populates="calculation_inputs",
+    )
+    input_template: Mapped[EventFrameAttributeTemplate] = relationship(
+        foreign_keys=[input_template_id]
+    )
+
+    def __repr__(self) -> str:
+        return (
+            f"<CalculationInput {self.variable!r}"
+            f" -> template_id={self.input_template_id!r}>"
+        )
 
 
 class EventFrameProperty(Base):

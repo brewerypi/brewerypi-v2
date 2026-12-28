@@ -764,7 +764,8 @@ def get_event_frame_template(template_id: int) -> dict:
 
     ``properties`` lists what a batch of this type is given when it starts,
     such as its brand: each one's name, whether it is required, and the
-    options to choose from.
+    options to choose from. ``calculated_properties`` are worked out from
+    the others and never given: don't pass them.
     """
     with _Session() as session:
         try:
@@ -772,6 +773,7 @@ def get_event_frame_template(template_id: int) -> dict:
         except ServiceError as exc:
             return {"error": str(exc)}
         result = event_frame_template_dict(template)
+        held = services.property_templates(session, template_id)
         result["properties"] = [
             {
                 "name": p.name,
@@ -782,7 +784,13 @@ def get_event_frame_template(template_id: int) -> dict:
                     else None
                 ),
             }
-            for p in services.property_templates(session, template_id)
+            for p in held
+            if not p.is_calculated
+        ]
+        result["calculated_properties"] = [
+            {"name": p.name, "calculation": p.calculation}
+            for p in held
+            if p.is_calculated
         ]
         return result
 
@@ -2671,6 +2679,8 @@ def create_event_frame_attribute_template(
     default_end_lookup_value_id: int | None = None,
     is_property: bool = False,
     is_required: bool = False,
+    calculation: str | None = None,
+    inputs: dict[str, str] | None = None,
 ) -> dict:
     """Define something recorded on a kind of batch (admin, write).
 
@@ -2696,6 +2706,23 @@ def create_event_frame_attribute_template(
     set it for Brand so grouping by brand has no gaps. A property takes a
     start default at most. A batch type that has no brand, such as a
     cleaning, simply doesn't define one.
+
+    ``calculation`` makes it CALCULATED: a formula over other things
+    recorded on the same kind of batch, such as an apparent degree of
+    fermentation (%) of ``(OE - Gravity) / OE * 100`` with OE in Plato.
+    Numbers, + - * / and brackets only. Each name stands for the attribute
+    of that name (underscores for spaces: ``Lower_temperature``); pass
+    ``inputs`` ({"name in formula": "attribute name"}) only where they
+    differ. Nobody enters or edits a calculated value -- Brewery Pi works
+    it out whenever an input changes -- so it is numeric, never required
+    and has no defaults. A calculated PROPERTY (``is_property=true``) uses
+    properties only and gives one value per batch; a calculated
+    measurement follows exactly one measurement and gives a value at each
+    of its readings. Adding or subtracting values in different units is
+    refused, so write the formula for the units the brewery uses: in
+    Plato, ADF has no ``- 1``. Whether it is calculated cannot be changed
+    later. Draft the formula with the user and confirm it, with its units,
+    before creating it.
     """
     with _Session() as session:
         try:
@@ -2712,6 +2739,8 @@ def create_event_frame_attribute_template(
                 default_end_lookup_value_id,
                 is_property,
                 is_required,
+                calculation,
+                inputs,
             )
             result = event_frame_attribute_template_dict(t)
             session.commit()
@@ -2735,13 +2764,18 @@ def update_event_frame_attribute_template(
     default_start_lookup_value_id: int | None = None,
     default_end_lookup_value_id: int | None = None,
     is_required: bool | None = None,
+    calculation: str | None = None,
+    inputs: dict[str, str] | None = None,
 ) -> dict:
     """Update an event frame attribute template (admin, write).
 
     Edits name/description, the default values (a provided default is set,
     re-validated against the attribute's type) and/or whether a property is
     required (applies to batches started from then on). Changing the type,
-    or whether it is a property, is not supported here.
+    whether it is a property, or whether it is calculated, is not supported
+    here. A calculated one's ``calculation`` and/or ``inputs`` can be
+    changed; the formula is checked again as on create. Renaming an input
+    needs no change here: the formula follows it.
     """
     kwargs: dict = {}
     if default_start_value is not None:
@@ -2756,6 +2790,10 @@ def update_event_frame_attribute_template(
         kwargs["default_end_lookup_value_id"] = default_end_lookup_value_id
     if is_required is not None:
         kwargs["is_required"] = is_required
+    if calculation is not None:
+        kwargs["calculation"] = calculation
+    if inputs is not None:
+        kwargs["inputs"] = inputs
     with _Session() as session:
         try:
             t = services.update_event_frame_attribute_template(

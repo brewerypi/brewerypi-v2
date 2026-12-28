@@ -1,5 +1,9 @@
 """Tests for batch properties: what a batch is, such as its brand."""
 
+# The world fixture is imported from the calculations' tests, and a test
+# naming it as a parameter "redefines" it.
+# ruff: noqa: F811
+
 import datetime
 
 import pytest
@@ -34,6 +38,7 @@ from brewerypi.services import (
     update_event_frame_property,
     wire_event_frame_attribute,
 )
+from tests.test_services_calculations import ADF, adf, world  # noqa: F401
 
 
 def D(day, hour, minute=0):
@@ -352,3 +357,60 @@ def test_a_property_lives_at_its_batch_site(brands):
     )
     place = access.locate(session, brew.properties[0])
     assert place == access.Place(ids["ent"], ids["site"])
+
+
+# -- calculated properties are hands off ------------------------------------
+
+def _extract(session, ids):
+    from brewerypi.services import create_event_frame_attribute_template
+
+    return create_event_frame_attribute_template(
+        session, ids["fermentation"], "Extract", is_property=True,
+        calculation="Batch_size * OE",
+    )
+
+
+def test_a_calculated_property_is_not_given_at_the_start(world):
+    from brewerypi.services import create_event_frame
+
+    session, ids = world
+    _extract(session, ids)
+    with pytest.raises(ValidationError) as refused:
+        create_event_frame(
+            session, ids["fv1"], ids["fermentation"], "FV1 #1",
+            started_at=datetime.datetime(2026, 12, 1, 8),
+            properties={"OE": 12.0, "Extract": 30.0},
+        )
+    assert "Extract is calculated from Batch size and OE" in \
+        str(refused.value)
+
+
+def test_a_calculated_property_left_blank_is_left_to_the_engine(world):
+    from brewerypi.services import create_event_frame
+
+    session, ids = world
+    _extract(session, ids)
+    frame = create_event_frame(
+        session, ids["fv1"], ids["fermentation"], "FV1 #1",
+        started_at=datetime.datetime(2026, 12, 1, 8),
+        properties={"OE": 12.0, "Batch size": 30.0, "Extract": ""},
+    )
+    assert event_frame_property_values(session, frame.id) == {
+        "Batch size": 30.0, "OE": 12.0
+    }
+
+
+def test_a_calculated_property_is_not_set_or_cleared_by_hand(world):
+    from brewerypi.services import create_event_frame
+
+    session, ids = world
+    _extract(session, ids)
+    frame = create_event_frame(
+        session, ids["fv1"], ids["fermentation"], "FV1 #1",
+        started_at=datetime.datetime(2026, 12, 1, 8),
+    )
+    for value in (360.0, None):
+        with pytest.raises(ValidationError):
+            update_event_frame_property(session, frame.id, "Extract", value)
+    # its inputs are entered as ever
+    update_event_frame_property(session, frame.id, "OE", 12.0)

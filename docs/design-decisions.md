@@ -762,7 +762,11 @@ confirm preview is the only bulk path that removes them.
 
 ## Calculated measurements
 
-**Status: decided, not built.**
+**Status: storage and rules built; the engine is not.** The columns, the
+`calculation_inputs` table, the formula parser (`formulas.py`), the save
+checks (`services/calculations.py`), the admin tools and the refusals of
+hand entry are in place. Nothing calculates yet: recalculation, filling
+in past batches and the web's *calculated* marker come next.
 
 A brewery defines a calculation once, and Brewery Pi records its result
 whenever an input changes: as ordinary readings (a calculated measurement)
@@ -811,7 +815,9 @@ The admin sets `is_property` as for any attribute, and saving checks it
 against the inputs: a calculated property uses only properties (a
 measurement input would mean picking one reading out of a window, which
 brings the overlap problem back), and a calculated measurement needs at
-least one measurement, since that is where its timestamps come from. ADF is
+least one measurement, since that is where its timestamps come from (for
+now exactly one: with two series it is not yet decided which readings
+pair up). ADF is
 a calculated measurement: OE is a property, Gravity a series. ABV from OE
 and a hand-entered FG property, or % of a target OE, are calculated
 properties.
@@ -849,6 +855,10 @@ explicit anyway, for databases from before that rule.
   input. A number known some other way (a measured OG, a paper log) goes in a
   separate hand-entered measurement, never an override: overrides make it
   impossible to tell later which numbers were computed.
+- **A calculated tag is never shared.** Wiring always creates its own tag:
+  adopting an existing tag by name is refused, and so is wiring anything
+  else to a calculated one, since the engine replaces the series and would
+  wipe the other attribute's readings.
 - **Fixed kind.** Calculated is set when the attribute template is created
   and never changes, like `is_property`. To switch, delete and recreate.
 - **Timestamp = the input's time.** Each gravity reading gives one ADF value
@@ -927,13 +937,16 @@ be derived by parsing anyway.
    (the last rule goes when formulas may depend on formulas).
 4. The kind fits the inputs (*Two kinds of result*): a calculated property
    has only property inputs; a calculated measurement has at least one
-   measurement input and its batch type runs on exclusive equipment.
+   measurement input (for now exactly one) and its batch type runs on
+   exclusive equipment.
 5. The inputs' units are compatible.
-6. Past batches of that type are filled in.
+6. Past batches of that type are filled in (not built yet).
 
 **Entering one.** The admin tool takes the formula and its inputs by name
 and resolves them to ids; `inputs` defaults to each variable naming the
-attribute of the same name, so usually only the formula is written:
+attribute of the same name, so usually only the formula is written. A
+name cannot hold a space, so `Batch_size` stands for "Batch size", and
+a refused name lists the attributes it could have meant:
 
 ```
 create_event_frame_attribute_template(
@@ -941,8 +954,9 @@ create_event_frame_attribute_template(
     calculation="(OE - Gravity) / OE * 100")
 ```
 
-`get_configuration_workbook` exports the formula and its bindings with the
-other attribute settings.
+`get_event_frame_template` lists calculated properties apart from the
+ones entered at start, with their formulas. The configuration workbook is
+an intake questionnaire, not an export, so it does not carry formulas.
 
 `calculation_inputs` has two foreign keys into the same table, so its
 generated constraint names are long: one more for the Postgres 63-character

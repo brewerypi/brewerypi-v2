@@ -7,6 +7,14 @@ All notable changes to this project are documented here. The format is based on
 ## [Unreleased]
 
 ### Added
+- Calculated measurements and properties, first part: an admin can define
+  one on a batch type with a formula, such as ADF as
+  `(OE - Gravity) / OE * 100` (`create_event_frame_attribute_template`'s
+  new `calculation` and `inputs`). Saving checks the formula, its inputs
+  and their units; nobody can enter or change a calculated value by hand,
+  and an input can't be deleted while a formula uses it. Nothing is
+  calculated yet: that comes in the next change, so don't define one on a
+  live site until then. **Requires `alembic upgrade head`.**
 - Batch properties: what a batch is, such as its brand, kept on the batch
   itself rather than on a tag, so two brews running side by side on one
   brewhouse can no longer show each other's brand. An event frame attribute

@@ -88,6 +88,7 @@ def wire_event_frame_attribute(
         if tag is None:
             raise NotFoundError(f"no tag with id {tag_id}")
         _check_type_compatible(tag, attribute_template)
+        check_tag_shareable(session, tag, attribute_template)
         owns = False
     else:
         if element.tag_area_id is None:
@@ -209,6 +210,7 @@ def _find_or_create_tag(
     ).first()
     if existing is not None:
         _check_type_compatible(existing, attribute_template)
+        check_tag_shareable(session, existing, attribute_template)
         return existing, False
     tag = Tag(
         area_id=element.tag_area_id,
@@ -220,6 +222,36 @@ def _find_or_create_tag(
     session.add(tag)
     session.flush()
     return tag, True
+
+
+def check_tag_shareable(
+    session: Session,
+    tag: Tag,
+    attribute_template: EventFrameAttributeTemplate | None = None,
+) -> None:
+    """Refuse sharing a tag between a calculation and anything else.
+
+    Wiring usually adopts a same-named tag, so two attributes can share
+    one. A calculated measurement can't: the engine replaces its readings,
+    which would erase readings entered by hand on the same tag. So a
+    calculated attribute keeps a tag of its own, and no other attribute
+    (``attribute_template`` None for an element attribute) adopts it.
+    """
+    from brewerypi.services.calculations import calculated_template_for_tag
+
+    calculated = calculated_template_for_tag(session, tag.id)
+    if calculated is not None:
+        raise ConflictError(
+            f"tag {tag.name!r} holds {calculated.name}, which is "
+            "calculated, so nothing else can be wired to it; rename one "
+            "of the attributes"
+        )
+    if attribute_template is not None and attribute_template.is_calculated:
+        raise ConflictError(
+            f"a tag named {tag.name!r} already exists; "
+            f"{attribute_template.name} is calculated and needs a tag of "
+            "its own, so rename the attribute or the tag"
+        )
 
 
 def _check_type_compatible(

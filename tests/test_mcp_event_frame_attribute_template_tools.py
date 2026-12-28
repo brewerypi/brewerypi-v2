@@ -126,3 +126,73 @@ def test_all_on_admin_tier():
         }
         & operator
     )
+
+
+# -- calculated attributes ---------------------------------------------------
+
+def _oe_and_gravity(seeded):
+    oe = mcp_server.create_event_frame_attribute_template(
+        seeded["ef"], "OE", measurement_unit_id=seeded["unit"],
+        is_property=True,
+    )
+    gravity = mcp_server.create_event_frame_attribute_template(
+        seeded["ef"], "Gravity", measurement_unit_id=seeded["unit"]
+    )
+    return oe, gravity
+
+
+def test_an_admin_defines_adf_and_sees_its_bindings(seeded):
+    oe, gravity = _oe_and_gravity(seeded)
+    adf = mcp_server.create_event_frame_attribute_template(
+        seeded["ef"], "ADF", calculation="(OE - Gravity) / OE * 100"
+    )
+    assert adf["is_calculated"] is True
+    assert adf["calculation"] == "(OE - Gravity) / OE * 100"
+    assert adf["inputs"] == [
+        {"variable": "Gravity", "attribute_template_id": gravity["id"],
+         "name": "Gravity"},
+        {"variable": "OE", "attribute_template_id": oe["id"], "name": "OE"},
+    ]
+    # an ordinary attribute says it is not calculated
+    assert (oe["is_calculated"], oe["calculation"], oe["inputs"]) == (
+        False, None, []
+    )
+
+
+def test_a_refused_formula_comes_back_as_an_error(seeded):
+    _oe_and_gravity(seeded)
+    result = mcp_server.create_event_frame_attribute_template(
+        seeded["ef"], "ADF", calculation="(OE - FG) / OE * 100"
+    )
+    assert "FG in the formula names no attribute" in result["error"]
+
+
+def test_an_admin_changes_a_formula_and_its_inputs(seeded):
+    _oe_and_gravity(seeded)
+    adf = mcp_server.create_event_frame_attribute_template(
+        seeded["ef"], "ADF", calculation="(OE - Gravity) / OE * 100"
+    )
+    changed = mcp_server.update_event_frame_attribute_template(
+        adf["id"],
+        calculation="(oe - ae) / oe * 100",
+        inputs={"oe": "OE", "ae": "Gravity"},
+    )
+    assert changed["calculation"] == "(oe - ae) / oe * 100"
+    assert [i["variable"] for i in changed["inputs"]] == ["ae", "oe"]
+
+
+def test_a_batch_type_keeps_calculated_properties_apart(seeded):
+    _oe_and_gravity(seeded)
+    mcp_server.create_event_frame_attribute_template(
+        seeded["ef"], "Batch size", is_property=True
+    )
+    mcp_server.create_event_frame_attribute_template(
+        seeded["ef"], "Extract", is_property=True,
+        calculation="Batch_size * OE",
+    )
+    batch_type = mcp_server.get_event_frame_template(seeded["ef"])
+    assert [p["name"] for p in batch_type["properties"]] == \
+        ["Batch size", "OE"]
+    assert batch_type["calculated_properties"] == [
+        {"name": "Extract", "calculation": "Batch_size * OE"}
+    ]

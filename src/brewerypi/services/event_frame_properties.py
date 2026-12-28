@@ -33,6 +33,7 @@ from brewerypi.models import (
     EventFrameTemplate,
     LookupValue,
 )
+from brewerypi.services.calculations import check_property_not_calculated
 from brewerypi.services.exceptions import NotFoundError, ValidationError
 from brewerypi.services.tag_values import _resolve_lookup_value
 
@@ -109,6 +110,10 @@ def apply_start_properties(
     written = []
     for template in templates:
         raw = given.get(template.name)
+        if template.is_calculated:
+            if not _is_blank(raw):
+                check_property_not_calculated(session, template)
+            continue  # the calculation engine sets it
         if _is_blank(raw):
             stored = _default_or_source(session, frame, template)
         else:
@@ -151,6 +156,7 @@ def update_event_frame_property(
     templates = property_templates(session, frame.event_frame_template_id)
     _check_names(session, frame, templates, {name: value})
     template = next(t for t in templates if t.name == name)
+    check_property_not_calculated(session, template)
     row = session.scalars(
         select(EventFrameProperty).where(
             EventFrameProperty.event_frame_id == event_frame_id,

@@ -1,5 +1,9 @@
 """Tests for the tag-value service functions."""
 
+# The world fixture is imported from the calculations' tests, and a test
+# naming it as a parameter "redefines" it.
+# ruff: noqa: F811
+
 import datetime
 
 import pytest
@@ -29,6 +33,7 @@ from brewerypi.services import (
     selectable_values,
     update_tag_value,
 )
+from tests.test_services_calculations import ADF, adf, world  # noqa: F401
 
 _TS = datetime.datetime(2026, 6, 1, 8, 0, 0)
 
@@ -239,3 +244,57 @@ def test_delete(ctx):
     delete_tag_value(session, ids["num_tv"])
     with pytest.raises(NotFoundError):
         get_tag_value(session, ids["num_tv"])
+
+
+# -- calculated measurements are hands off ---------------------------------
+
+def _adf_tag(session, ids):
+    from brewerypi.services import list_event_frame_attributes
+
+    template = adf(session, ids)
+    return list_event_frame_attributes(
+        session, event_frame_attribute_template_id=template.id
+    )[0].tag_id
+
+
+def test_a_reading_is_not_recorded_by_hand_on_a_calculated_tag(world):
+    session, ids = world
+    tag_id = _adf_tag(session, ids)
+    with pytest.raises(ValidationError) as refused:
+        record_tag_value(
+            session, tag_id, datetime.datetime(2026, 12, 1, 8), value=80.0
+        )
+    assert "ADF is calculated from Gravity and OE" in str(refused.value)
+    assert list_tag_values(session, tag_id) == []
+
+
+def test_a_calculated_reading_is_not_corrected_or_deleted_by_hand(world):
+    session, ids = world
+    tag_id = _adf_tag(session, ids)
+    # as the calculation engine will write it
+    reading = TagValue(
+        tag_id=tag_id, observed_at=datetime.datetime(2026, 12, 1, 8),
+        value=80.0,
+    )
+    session.add(reading)
+    session.flush()
+    with pytest.raises(ValidationError):
+        update_tag_value(session, reading.id, value=81.0)
+    with pytest.raises(ValidationError):
+        delete_tag_value(session, reading.id)
+    assert get_tag_value(session, reading.id).value == 80.0
+
+
+def test_the_inputs_stay_open_to_hand_entry(world):
+    from brewerypi.services import list_event_frame_attributes
+
+    session, ids = world
+    adf(session, ids)
+    gravity = list_event_frame_attributes(
+        session, event_frame_attribute_template_id=ids["Gravity"]
+    )[0].tag_id
+    reading = record_tag_value(
+        session, gravity, datetime.datetime(2026, 12, 1, 8), value=2.4
+    )
+    update_tag_value(session, reading.id, value=2.5)
+    delete_tag_value(session, reading.id)

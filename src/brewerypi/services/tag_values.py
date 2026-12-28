@@ -18,6 +18,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from brewerypi.models import LookupValue, Tag, TagValue
+from brewerypi.services.calculations import check_tag_not_calculated
 from brewerypi.services.exceptions import (
     NotFoundError,
     NotSelectableError,
@@ -41,6 +42,7 @@ def record_tag_value(
     tag = session.get(Tag, tag_id)
     if tag is None:
         raise NotFoundError(f"no tag with id {tag_id}")
+    check_tag_not_calculated(session, tag_id)
     if tag.lookup_id is not None:
         if lookup_value is None or value is not None:
             raise ValidationError(
@@ -156,6 +158,7 @@ def update_tag_value(
     is changing nothing: only a real change records ``updated_by_id``.
     """
     tv = get_tag_value(session, value_id)
+    check_tag_not_calculated(session, tv.tag_id)
     before = (tv.value, tv.lookup_value_id, tv.observed_at)
     tag = session.get(Tag, tv.tag_id)
     if tag.lookup_id is not None:
@@ -185,8 +188,9 @@ def update_tag_value(
 
 
 def delete_tag_value(session: Session, value_id: int) -> None:
-    """Delete a single recorded reading."""
+    """Delete a single recorded reading (never a calculated one)."""
     tv = get_tag_value(session, value_id)
+    check_tag_not_calculated(session, tv.tag_id)
     session.delete(tv)
     session.flush()
 

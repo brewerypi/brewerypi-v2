@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from brewerypi.database import Base
 from brewerypi.models import (
     Area,
+    CalculationInput,
     Element,
     ElementTemplate,
     Enterprise,
@@ -629,3 +630,113 @@ def test_deleting_a_batch_takes_its_properties():
             select(func.count()).select_from(EventFrameProperty)
         )
         assert count == 0
+
+
+# -- calculated attributes ----------------------------------------------------
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"is_calculated": True},  # a calculated attribute has a formula
+        {"calculation": "OE * 2"},  # and only a calculated one has one
+        {"is_calculated": True, "calculation": "x", "is_property": True,
+         "is_required": True},  # never required
+        {"is_calculated": True, "calculation": "x", "lookup_id": 1},  # numeric
+        {"is_calculated": True, "calculation": "x",
+         "default_start_value": 1.0},  # no defaults
+        {"is_calculated": True, "calculation": "x",
+         "default_end_lookup_value_id": 1},
+    ],
+)
+def test_calculated_template_checks(fields):
+    engine = make_engine()
+    with Session(engine) as session:
+        frame, _, _ = _batch_world(session)
+        session.add(
+            EventFrameAttributeTemplate(
+                event_frame_template_id=frame.event_frame_template_id,
+                name="ADF",
+                **fields,
+            )
+        )
+        with pytest.raises(IntegrityError):
+            session.flush()
+
+
+def _adf_world(session):
+    frame, _, _ = _batch_world(session)
+    batch_type = frame.event_frame_template_id
+    oe = EventFrameAttributeTemplate(
+        event_frame_template_id=batch_type, name="OE", is_property=True
+    )
+    gravity = EventFrameAttributeTemplate(
+        event_frame_template_id=batch_type, name="Gravity"
+    )
+    adf = EventFrameAttributeTemplate(
+        event_frame_template_id=batch_type,
+        name="ADF",
+        is_calculated=True,
+        calculation="(OE - Gravity) / OE * 100",
+    )
+    session.add_all([oe, gravity, adf])
+    session.flush()
+    adf.calculation_inputs.extend(
+        [
+            CalculationInput(variable="OE", input_template_id=oe.id),
+            CalculationInput(variable="Gravity", input_template_id=gravity.id),
+        ]
+    )
+    session.flush()
+    return adf, oe, gravity
+
+
+def test_a_formula_binds_its_names_to_inputs():
+    engine = make_engine()
+    with Session(engine) as session:
+        adf, oe, gravity = _adf_world(session)
+        session.expire_all()
+        assert [(i.variable, i.input_template) for i in
+                adf.calculation_inputs] == [("Gravity", gravity), ("OE", oe)]
+        # one binding per name
+        session.add(CalculationInput(
+            event_frame_attribute_template_id=adf.id,
+            variable="OE",
+            input_template_id=gravity.id,
+        ))
+        with pytest.raises(IntegrityError):
+            session.flush()
+        session.rollback()
+
+
+def test_a_formula_is_not_its_own_input():
+    engine = make_engine()
+    with Session(engine) as session:
+        adf, _, _ = _adf_world(session)
+        session.add(CalculationInput(
+            event_frame_attribute_template_id=adf.id,
+            variable="ADF",
+            input_template_id=adf.id,
+        ))
+        with pytest.raises(IntegrityError):
+            session.flush()
+
+
+def test_an_input_in_use_cannot_be_deleted_but_the_formula_can():
+    engine = make_engine()
+    with Session(engine) as session:
+        adf, oe, _ = _adf_world(session)
+        session.commit()
+        session.delete(oe)
+        with pytest.raises(IntegrityError):  # RESTRICT
+            session.flush()
+        session.rollback()
+        adf = session.scalars(
+            select(EventFrameAttributeTemplate).where(
+                EventFrameAttributeTemplate.name == "ADF"
+            )
+        ).one()
+        session.delete(adf)
+        session.flush()
+        assert session.scalar(
+            select(func.count()).select_from(CalculationInput)
+        ) == 0
