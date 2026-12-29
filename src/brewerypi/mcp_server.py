@@ -217,7 +217,13 @@ A SENSIBLE SETUP ORDER
    runs one at a time. A step that moves beer out of, or into, the batch it
    sits inside gets a ``parent_flow`` -- wort cooling draws from its brew
    ("source"), a yeast pitch delivers into its wort cooling
-   ("destination") -- so that end is recorded automatically.
+   ("destination") -- so that end is recorded automatically. Every other
+   end can only be a batch type you allow
+   (``allowed_source_template_ids`` / ``allowed_destination_template_ids``):
+   let a wort cooling go to a fermentation, or a centrifugation run from a
+   fermentation to a conditioning. A batch type with none, like a brew,
+   can't be linked itself, though others can still name it. Work out with
+   the user what flows where, and set it once all the batch types exist.
 7. Create the elements themselves -- FV01 through FV12 -- giving each a tag
    area. Tags and wiring are created automatically at this point, so define
    the templates before the equipment.
@@ -252,7 +258,8 @@ def _guard(superuser: bool = False, **checks: tuple[type, str]):
 
     Each keyword maps one of the tool's id arguments to the model it names
     and the access level the call needs on that row, e.g.
-    ``_guard(tag_id=(Tag, OPERATE))``. An id that names no row is let
+    ``_guard(tag_id=(Tag, OPERATE))``. An argument holding a list of ids has
+    each of them checked. An id that names no row is let
     through for the tool to report in its own words; one outside the
     caller's enterprises and sites gets the same "not found", and one they
     can see but not change is refused. ``superuser=True`` admits only
@@ -279,8 +286,9 @@ def _guard(superuser: bool = False, **checks: tuple[type, str]):
                             session,
                             user,
                             [
-                                (model, bound.arguments.get(arg), level)
+                                (model, row_id, level)
                                 for arg, (model, level) in checks.items()
+                                for row_id in _ids(bound.arguments.get(arg))
                             ],
                         )
                     except ServiceError as exc:
@@ -291,6 +299,10 @@ def _guard(superuser: bool = False, **checks: tuple[type, str]):
         return wrapper
 
     return decorate
+
+
+def _ids(value: int | list[int] | None) -> list[int | None]:
+    return value if isinstance(value, list) else [value]
 
 
 def _visible(session: Session, rows):
@@ -766,6 +778,10 @@ def get_event_frame_template(template_id: int) -> dict:
     such as its brand: each one's name, whether it is required, and the
     options to choose from. ``calculated_properties`` are worked out from
     the others and never given: don't pass them.
+
+    ``allowed_sources`` / ``allowed_destinations`` are the kinds of batch
+    one of this type can be linked to; empty means that end can't be linked.
+    An end named by ``parent_flow`` is recorded by itself.
     """
     with _Session() as session:
         try:
@@ -914,7 +930,10 @@ def create_event_frame(
     equipment type and batch type to find each end, and note that both ends
     must already be running when the transfer starts. If the receiving batch
     does not exist yet, leave the destination out and add it later with
-    `link_transfer`.
+    `link_transfer`. Each end can only be a kind of batch the brewery allows
+    there: `get_event_frame_template` lists them as ``allowed_sources`` and
+    ``allowed_destinations``. When one is empty that end can't be given, so
+    don't ask about it.
 
     Some steps already know one end. When the batch type has a
     ``parent_flow`` (see `get_event_frame_template`), the batch it sits
@@ -1177,7 +1196,10 @@ def link_transfer(
 
     An end that comes from where the step sits -- a wort cooling's brew, a
     yeast pitch's wort cooling -- is fixed: it cannot be cleared or pointed
-    elsewhere, and is filled in here if an older batch is missing it.
+    elsewhere, and is filled in here if an older batch is missing it. Any
+    other end must be a kind of batch the batch type allows
+    (``allowed_sources`` / ``allowed_destinations`` in
+    `get_event_frame_template`); clearing an end is always possible.
 
     Any ``warnings`` in the result say the batches going into the receiving
     batch hold different values on a list, such as two brands: tell the user.
@@ -2503,6 +2525,8 @@ def unwire_element_attribute(
 @_guard(
     element_template_id=(ElementTemplate, CONFIGURE),
     parent_id=(EventFrameTemplate, CONFIGURE),
+    allowed_source_template_ids=(EventFrameTemplate, READ),
+    allowed_destination_template_ids=(EventFrameTemplate, READ),
 )
 def create_event_frame_template(
     element_template_id: int,
@@ -2511,6 +2535,8 @@ def create_event_frame_template(
     description: str | None = None,
     parent_id: int | None = None,
     parent_flow: str | None = None,
+    allowed_source_template_ids: list[int] | None = None,
+    allowed_destination_template_ids: list[int] | None = None,
 ) -> dict:
     """Define a KIND of batch that a kind of equipment runs (admin, write).
 
@@ -2531,6 +2557,15 @@ def create_event_frame_template(
     that brew), "destination" when it delivers into its parent (a yeast pitch
     inside a wort cooling). Leave it out for a step that moves nothing, like
     mashing. Only a nested batch type can have one.
+
+    ``allowed_source_template_ids`` / ``allowed_destination_template_ids``
+    are the kinds of batch this one can take beer from and send it to: a wort
+    cooling goes to a Fermentation; a centrifugation comes from a
+    Fermentation and goes to a Conditioning. An end left out can't be linked,
+    and staff aren't offered it. Only the batch that records the move needs
+    them -- the Fermentation needs nothing for a wort cooling to go to it. A
+    batch type that can link to its own kind is added with
+    `update_event_frame_template` afterwards.
     """
     with _Session() as session:
         try:
@@ -2542,6 +2577,8 @@ def create_event_frame_template(
                 description,
                 parent_id,
                 parent_flow,
+                allowed_source_template_ids or (),
+                allowed_destination_template_ids or (),
             )
             result = event_frame_template_dict(t)
             session.commit()
@@ -2554,6 +2591,8 @@ def create_event_frame_template(
 @_guard(
     template_id=(EventFrameTemplate, CONFIGURE),
     parent_id=(EventFrameTemplate, CONFIGURE),
+    allowed_source_template_ids=(EventFrameTemplate, READ),
+    allowed_destination_template_ids=(EventFrameTemplate, READ),
 )
 def update_event_frame_template(
     template_id: int,
@@ -2564,6 +2603,8 @@ def update_event_frame_template(
     step_order: int | None = None,
     parent_flow: str | None = None,
     clear_parent_flow: bool = False,
+    allowed_source_template_ids: list[int] | None = None,
+    allowed_destination_template_ids: list[int] | None = None,
 ) -> dict:
     """Update an event frame template (admin, write).
 
@@ -2578,9 +2619,21 @@ def update_event_frame_template(
     out of, or into, the batch it sits inside; ``clear_parent_flow=true``
     removes that. Batches already recorded are not rewritten -- they pick the
     rule up the next time their transfer is linked.
+
+    ``allowed_source_template_ids`` / ``allowed_destination_template_ids``
+    each REPLACE the whole list of batch types that end can be, so include
+    the ones to keep; ``[]`` means that end can't be linked, and leaving it
+    out changes nothing. Links already recorded stay. Setting
+    ``parent_flow`` empties the list for that end.
     """
     with _Session() as session:
-        kwargs: dict = {"step_order": step_order}
+        kwargs: dict = {
+            "step_order": step_order,
+            "allowed_source_template_ids": allowed_source_template_ids,
+            "allowed_destination_template_ids": (
+                allowed_destination_template_ids
+            ),
+        }
         if make_top_level:
             kwargs["parent_id"] = None
         elif parent_id is not None:

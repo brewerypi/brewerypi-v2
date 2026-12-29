@@ -178,6 +178,26 @@ def test_a_batch_cannot_name_another_sites_batch(world):
 
 # -- configuring ----------------------------------------------------------
 
+def test_an_allowed_end_cannot_name_an_unseen_batch_type(world):
+    """Each id in a list is checked, and reads as not found."""
+    ids, as_ = world
+    with as_("north_admin"):
+        result = mcp_server.update_event_frame_template(
+            ids["north_ferm"],
+            allowed_source_template_ids=[
+                ids["north_ferm"], ids["south_ferm"]
+            ],
+        )
+        fine = mcp_server.update_event_frame_template(
+            ids["north_ferm"],
+            allowed_source_template_ids=[ids["north_ferm"]],
+        )
+    assert result == {
+        "error": f"no event frame template with id {ids['south_ferm']}"
+    }
+    assert len(fine["allowed_sources"]) == 1
+
+
 def test_operators_cannot_configure(world):
     ids, as_ = world
     with as_("north_operator"):

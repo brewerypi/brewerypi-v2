@@ -81,6 +81,7 @@ from brewerypi.services.event_frame_properties import (
     update_event_frame_property,
 )
 from brewerypi.services.event_frame_templates import (
+    allowed_flow_templates,
     create_event_frame_template,
     delete_event_frame_template,
     get_event_frame_template,
@@ -187,6 +188,7 @@ __all__ = [
     "ServiceError",
     "ValidationError",
     "add_default_measurement_units",
+    "allowed_flow_templates",
     "attributed_counts",
     "blocking_link",
     "build_tag_name",

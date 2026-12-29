@@ -21,6 +21,7 @@ from brewerypi.models import (
     EventFrameAttributeTemplate,
     EventFrameProperty,
     EventFrameTemplate,
+    EventFrameTemplateFlow,
     Lookup,
     LookupValue,
     MeasurementUnit,
@@ -740,3 +741,44 @@ def test_an_input_in_use_cannot_be_deleted_but_the_formula_can():
         assert session.scalar(
             select(func.count()).select_from(CalculationInput)
         ) == 0
+
+
+def test_deleting_a_site_takes_its_flow_rules_with_foreign_keys_on():
+    """Two templates naming each other still unwind."""
+    engine = make_engine()
+    with Session(engine) as session:
+        site = Site(
+            abbreviation="S", name="Site", timezone="UTC",
+            enterprise=Enterprise(abbreviation="E", name="Ent"),
+        )
+        kind = ElementTemplate(name="Fermenter", site=site)
+        ferm = EventFrameTemplate(name="Fermentation", element_template=kind)
+        move = EventFrameTemplate(name="Move", element_template=kind)
+        session.add(site)
+        for a, b in ((ferm, move), (move, ferm), (ferm, ferm)):
+            a.flows.append(
+                EventFrameTemplateFlow(role="source", allowed_template=b)
+            )
+        session.commit()
+        session.delete(site)
+        session.flush()
+        assert session.scalar(
+            select(func.count()).select_from(EventFrameTemplateFlow)
+        ) == 0
+
+
+def test_a_flow_rule_needs_a_known_end():
+    engine = make_engine()
+    with Session(engine) as session:
+        site = Site(
+            abbreviation="S", name="Site", timezone="UTC",
+            enterprise=Enterprise(abbreviation="E", name="Ent"),
+        )
+        kind = ElementTemplate(name="Fermenter", site=site)
+        ferm = EventFrameTemplate(name="Fermentation", element_template=kind)
+        session.add(site)
+        ferm.flows.append(
+            EventFrameTemplateFlow(role="sideways", allowed_template=ferm)
+        )
+        with pytest.raises(IntegrityError):
+            session.flush()

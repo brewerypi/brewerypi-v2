@@ -248,6 +248,9 @@ def test_setting_an_end_through_update_records_who_ended_it(world):
 
 def test_linking_a_transfer_names_who_linked_it(world):
     ids, as_, _ = world
+    mcp_server.update_event_frame_template(
+        ids["ferm"], allowed_destination_template_ids=[ids["ferm"]]
+    )
     with as_(SAM):
         target = mcp_server.create_event_frame(
             ids["FV02"],

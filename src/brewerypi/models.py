@@ -492,6 +492,9 @@ class EventFrameTemplate(Base):
     service fills that end in on every frame of the template, so only the
     other end is ever chosen. NULL for a step that moves nothing, and always
     NULL at top level, where there is no parent to imply.
+
+    ``flows`` lists the batch types each other end may be; an end with none
+    can't be linked at all (see EventFrameTemplateFlow).
     """
 
     __tablename__ = "event_frame_templates"
@@ -529,9 +532,65 @@ class EventFrameTemplate(Base):
             cascade="all, delete-orphan",
         )
     )
+    flows: Mapped[list[EventFrameTemplateFlow]] = relationship(
+        foreign_keys="EventFrameTemplateFlow.event_frame_template_id",
+        back_populates="event_frame_template",
+        cascade="all, delete-orphan",
+    )
+    # Rules on other templates that name this one: they go when it does.
+    allowed_by: Mapped[list[EventFrameTemplateFlow]] = relationship(
+        foreign_keys="EventFrameTemplateFlow.allowed_template_id",
+        back_populates="allowed_template",
+        cascade="all",
+    )
 
     def __repr__(self) -> str:
         return f"<EventFrameTemplate {self.name!r}>"
+
+
+class EventFrameTemplateFlow(Base):
+    """One batch type allowed at one end of another's transfers.
+
+    A Wort cooling with a ``source`` row naming Brew and a ``destination``
+    row naming Fermentation may link to those and nothing else. An end with
+    no rows can't be linked: a Brew holds no links itself, though a Wort
+    cooling may still name it. Rows are about the batch that HOLDS the link,
+    so the receiving type needs none. An end the parent batch fills in
+    (``parent_flow``) never has rows. Both templates must be at the same
+    site (service-enforced), and a rule goes when either one is deleted.
+    """
+
+    __tablename__ = "event_frame_template_flows"
+    __table_args__ = (
+        UniqueConstraint(
+            "event_frame_template_id", "role", "allowed_template_id"
+        ),
+        CheckConstraint(
+            "role IN ('source', 'destination')", name="role_known"
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    event_frame_template_id: Mapped[int] = mapped_column(
+        ForeignKey("event_frame_templates.id"), index=True
+    )
+    role: Mapped[str] = mapped_column(String(11))
+    allowed_template_id: Mapped[int] = mapped_column(
+        ForeignKey("event_frame_templates.id"), index=True
+    )
+
+    event_frame_template: Mapped[EventFrameTemplate] = relationship(
+        foreign_keys=[event_frame_template_id], back_populates="flows"
+    )
+    allowed_template: Mapped[EventFrameTemplate] = relationship(
+        foreign_keys=[allowed_template_id], back_populates="allowed_by"
+    )
+
+    def __repr__(self) -> str:
+        return (
+            f"<EventFrameTemplateFlow {self.role}"
+            f" -> template_id={self.allowed_template_id!r}>"
+        )
 
 
 class EventFrameAttributeTemplate(Base):

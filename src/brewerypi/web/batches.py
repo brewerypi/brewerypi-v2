@@ -44,6 +44,7 @@ from brewerypi.timezones import (
     zone_for_frame,
 )
 from brewerypi.web.auth import signed_in_user
+from brewerypi.web.batch_actions import linkable_ends
 from brewerypi.web.entry import (
     entry_form,
     form_fields,
@@ -761,6 +762,7 @@ def _batch_view(
         steps=steps,
         site=site,
         timezone=zone,
+        linkable=linkable_ends(session, frame.event_frame_template, frame),
         parent=one(frame.parent_id),
         source=one(frame.source_event_frame_id),
         destination=one(frame.destination_event_frame_id),

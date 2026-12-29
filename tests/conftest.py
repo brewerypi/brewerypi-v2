@@ -17,6 +17,7 @@ from brewerypi.services import (
     create_element,
     create_element_template,
     create_event_frame_template,
+    update_event_frame_template,
 )
 
 try:
@@ -133,5 +134,23 @@ def flow_ctx():
             step_order=1, parent_id=cooling.id, parent_flow="destination",
         )
         ids["pitch_t"] = pitch.id
+
+        # What flows where. The brite tank can send beer back, and any batch
+        # can name another directly when no equipment sits between them.
+        for key, sources, destinations in [
+            ("knockout_t", ["brew_t"], ["ferm_t"]),
+            ("cent_t", ["ferm_t", "cond_t"], ["cond_t", "ferm_t"]),
+            ("cond_t", ["ferm_t"], []),
+            ("can_t", ["cond_t"], []),
+            ("cool_t", [], ["ferm_t"]),
+            ("pitch_t", ["ferm_t"], []),
+        ]:
+            update_event_frame_template(
+                session, ids[key],
+                allowed_source_template_ids=[ids[k] for k in sources],
+                allowed_destination_template_ids=[
+                    ids[k] for k in destinations
+                ],
+            )
 
         yield session, ids

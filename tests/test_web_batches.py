@@ -132,7 +132,8 @@ def world(tmp_path):
             s, fv01.id, fermentation.id, "Batch 1240", started_at=_at(11),
         )
         knockout_type = create_event_frame_template(
-            s, fermenter.id, "Transfer out"
+            s, fermenter.id, "Transfer out",
+            allowed_source_template_ids=[fermentation.id],
         )
         knockout = create_event_frame(
             s, fv02.id, knockout_type.id, "Move 1239", started_at=_at(12),

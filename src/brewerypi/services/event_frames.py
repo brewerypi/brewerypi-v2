@@ -25,6 +25,10 @@ moving out of one batch and into another):
 * Both endpoints are optional -- a packaging run has a source and no
   destination, and a destination is often set only once the receiving batch
   exists (``link_transfer``).
+* A newly chosen endpoint must be of a batch type the frame's template
+  allows at that end; an end with no types listed can't be linked. Only a
+  link being made is checked: one recorded before the lists changed stays,
+  and can always be cleared.
 * An endpoint must be a different frame, in the same site, and source and
   destination must differ from each other.
 * Containment, both ends: the transfer's window must sit *within* each
@@ -88,6 +92,7 @@ from brewerypi.models import (
 )
 from brewerypi.services._validation import clean_str
 from brewerypi.services.event_frame_properties import apply_start_properties
+from brewerypi.services.event_frame_templates import allowed_flow_templates
 from brewerypi.services.exceptions import (
     ConflictError,
     NotFoundError,
@@ -96,6 +101,8 @@ from brewerypi.services.exceptions import (
 
 # Sentinel: distinguishes "leave unchanged" from "set to None" on update.
 _UNSET = object()
+
+_ENDS = frozenset(("source", "destination"))
 
 
 def list_event_frames(
@@ -291,6 +298,8 @@ def create_event_frame(
         destination_event_frame_id,
         started_at,
         ended_at,
+        template=template,
+        chosen=_ENDS - {_implied_end(template, parent_id)},
     )
     frame = EventFrame(
         element_id=element_id,
@@ -525,6 +534,15 @@ def link_transfer(
         destination,
         frame.started_at,
         frame.ended_at,
+        template=template,
+        chosen={
+            role
+            for role, new, held in (
+                ("source", source, frame.source_event_frame_id),
+                ("destination", destination, frame.destination_event_frame_id),
+            )
+            if new != held and role != implied
+        },
     )
     if (source, destination) != (
         frame.source_event_frame_id,
@@ -848,6 +866,27 @@ def _apply_parent_flow(
     return source_id, parent_id
 
 
+def _check_allowed_end(
+    session: Session,
+    template: EventFrameTemplate,
+    role: str,
+    endpoint: EventFrame,
+) -> None:
+    """Refuse linking to a type of batch this template doesn't allow there."""
+    allowed = allowed_flow_templates(template, role)
+    if not allowed:
+        raise ValidationError(
+            f"{template.name} batches can't have a {role}. An administrator "
+            "can allow one on the batch type."
+        )
+    if endpoint.event_frame_template_id not in {t.id for t in allowed}:
+        names = ", ".join(dict.fromkeys(t.name for t in allowed))
+        raise ValidationError(
+            f"{_batch_label(session, endpoint)} can't be the {role} of a "
+            f"{template.name} batch. Allowed: {names}."
+        )
+
+
 def _check_transfer_links(
     session: Session,
     frame_id: int | None,
@@ -856,8 +895,15 @@ def _check_transfer_links(
     destination_id: int | None,
     started_at: datetime,
     ended_at: datetime | None,
+    template: EventFrameTemplate | None = None,
+    chosen: Collection[str] = (),
 ) -> None:
-    """Enforce the flow rules for a frame's source/destination links."""
+    """Enforce the flow rules for a frame's source/destination links.
+
+    ``chosen`` names the ends being linked now, which must be of a batch
+    type ``template`` allows. The rest are already recorded, or implied by
+    the nesting, and aren't held to that.
+    """
     if source_id is not None and source_id == destination_id:
         raise ValidationError(
             "The source and destination must be different batches."
@@ -884,6 +930,9 @@ def _check_transfer_links(
                 f"{_batch_label(session, endpoint)} is at another site. "
                 "Beer can't move between sites."
             )
+        # Before the times: moving a batch's times wouldn't help.
+        if role in chosen:
+            _check_allowed_end(session, template, role, endpoint)
         _check_transfer_fits(session, endpoint, role, started_at, ended_at)
 
 

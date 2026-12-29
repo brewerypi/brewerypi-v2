@@ -22,12 +22,20 @@ every frame of the template, so the nesting is recorded once here rather than
 re-entered on every batch. A top-level template has no parent to imply, so it
 never carries one.
 
+Every other end is a choice, limited to the batch types listed for it
+(``allowed_source_template_ids`` / ``allowed_destination_template_ids``): a
+Wort cooling may go to a Fermentation. An end with none listed can't be
+linked at all, which is the default, so a Brew offers neither. Changing a
+list never touches batches already linked.
+
 Each function takes an open Session and raises the service exceptions on rule
 violations. Callers own the transaction; these functions ``flush`` but never
 commit.
 """
 
 from __future__ import annotations
+
+from collections.abc import Collection
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -37,6 +45,7 @@ from brewerypi.models import (
     EventFrame,
     EventFrameAttributeTemplate,
     EventFrameTemplate,
+    EventFrameTemplateFlow,
 )
 from brewerypi.services._validation import clean_str, optional_str
 from brewerypi.services.exceptions import (
@@ -88,6 +97,8 @@ def create_event_frame_template(
     description: str | None = None,
     parent_id: int | None = None,
     parent_flow: str | None = None,
+    allowed_source_template_ids: Collection[int] = (),
+    allowed_destination_template_ids: Collection[int] = (),
 ) -> EventFrameTemplate:
     """Create an event frame template on an element template.
 
@@ -99,6 +110,10 @@ def create_event_frame_template(
 
     ``parent_flow`` (nested templates only) marks a step that moves beer and
     names the end its parent batch is: ``"source"`` or ``"destination"``.
+
+    The two ``allowed_`` lists name the batch types each end may be; an end
+    left empty can't be linked. A template that may link to its own type is
+    added with an update, once it has an id.
     """
     name = clean_str(name, "name", 45)
     element_template = session.get(ElementTemplate, element_template_id)
@@ -119,7 +134,21 @@ def create_event_frame_template(
         description=optional_str(description),
         parent_id=parent_id,
     )
+    # The lists are checked before the template is added, so a refusal
+    # leaves nothing pending in the caller's session.
+    allowed = {
+        "source": _resolve_allowed(
+            session, template, element_template,
+            "source", allowed_source_template_ids,
+        ),
+        "destination": _resolve_allowed(
+            session, template, element_template,
+            "destination", allowed_destination_template_ids,
+        ),
+    }
     session.add(template)
+    for role, others in allowed.items():
+        _set_allowed(template, role, others)
     session.flush()
     return template
 
@@ -132,6 +161,8 @@ def update_event_frame_template(
     parent_id: int | None = _UNSET,  # type: ignore[assignment]
     step_order: int | None = None,
     parent_flow: str | None = _UNSET,  # type: ignore[assignment]
+    allowed_source_template_ids: Collection[int] | None = None,
+    allowed_destination_template_ids: Collection[int] | None = None,
 ) -> EventFrameTemplate:
     """Update an event frame template; only provided fields change.
 
@@ -148,6 +179,11 @@ def update_event_frame_template(
     there is no longer a parent to imply. Changing it never rewrites frames
     that already exist: they keep the links they were given, and pick up the
     new rule the next time they are linked.
+
+    The two ``allowed_`` lists each replace what that end allows: an empty
+    one allows nothing, ``None`` leaves it. Links already recorded stay, even
+    ones no longer allowed. An end that ``parent_flow`` takes over loses its
+    list, since it is no longer a choice.
     """
     template = get_event_frame_template(session, template_id)
     new_parent_id = template.parent_id if parent_id is _UNSET else parent_id
@@ -184,8 +220,36 @@ def update_event_frame_template(
         template.parent_id = parent_id
     template.step_order = new_step_order
     template.parent_flow = new_parent_flow
+    for role, ids in (
+        ("source", allowed_source_template_ids),
+        ("destination", allowed_destination_template_ids),
+    ):
+        if ids is not None:
+            _set_allowed(
+                template,
+                role,
+                _resolve_allowed(
+                    session, template, template.element_template, role, ids
+                ),
+            )
+        elif role == new_parent_flow:
+            _set_allowed(template, role, [])
     session.flush()
     return template
+
+
+def allowed_flow_templates(
+    template: EventFrameTemplate, role: str
+) -> list[EventFrameTemplate]:
+    """The batch types ``role`` ("source" or "destination") may be, by name.
+
+    Empty means that end can't be linked. That includes an end the parent
+    batch fills in, which is recorded without being a choice.
+    """
+    return sorted(
+        (f.allowed_template for f in template.flows if f.role == role),
+        key=lambda t: (t.name, t.id),
+    )
 
 
 def delete_event_frame_template(
@@ -196,7 +260,8 @@ def delete_event_frame_template(
     Refuses if it has child templates or any event frame instances (the
     latter previously surfaced as a raw foreign-key error). Its attribute
     templates are unwired from every element first, so an owned tag is
-    cleaned up rather than orphaned.
+    cleaned up rather than orphaned. Other templates that allowed this one
+    as a source or destination stop doing so.
     """
     template = get_event_frame_template(session, template_id)
     children = session.scalar(
@@ -302,6 +367,53 @@ def _resolve_parent_flow(
             "so a top-level event frame template cannot have one"
         )
     return parent_flow
+
+
+def _resolve_allowed(
+    session: Session,
+    template: EventFrameTemplate,
+    element_template: ElementTemplate,
+    role: str,
+    template_ids: Collection[int],
+) -> list[EventFrameTemplate]:
+    """Look up the batch types one end may be, refusing what can't work."""
+    wanted = list(dict.fromkeys(template_ids))
+    if wanted and template.parent_flow == role:
+        raise ValidationError(
+            f"{template.name}'s {role} is always the batch it runs inside "
+            f"(parent_flow), so it can't have a list of allowed {role}s"
+        )
+    allowed = []
+    for template_id in wanted:
+        other = get_event_frame_template(session, template_id)
+        if other.element_template.site_id != element_template.site_id:
+            raise ValidationError(
+                f"{other.name} is a batch type at another site. Beer can't "
+                "move between sites."
+            )
+        allowed.append(other)
+    return allowed
+
+
+def _set_allowed(
+    template: EventFrameTemplate,
+    role: str,
+    allowed: list[EventFrameTemplate],
+) -> None:
+    """Make ``allowed`` one end's list, keeping the rows already right."""
+    wanted = {other.id for other in allowed}
+    held = {
+        f.allowed_template_id: f for f in template.flows if f.role == role
+    }
+    for allowed_id, flow in held.items():
+        if allowed_id not in wanted:
+            flow.allowed_template.allowed_by.remove(flow)
+            template.flows.remove(flow)
+    for other in allowed:
+        if other.id not in held:
+            template.flows.append(
+                EventFrameTemplateFlow(role=role, allowed_template=other)
+            )
 
 
 def _check_step_order(

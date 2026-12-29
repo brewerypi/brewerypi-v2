@@ -113,6 +113,18 @@ Mashing is the first step of a brew, lautering the second.
 | Kettle | Boiling | Brew | 3 |
 | Whirlpool | Whirlpooling | Brew | 4 |
 
+Where the beer moves: which kinds of batch each one can come from and go
+to. List a move once, on the batch that records it. Whirlpooling sends wort
+to a fermentation, so the fermentation doesn't list it again. A batch left
+out can't be linked to another, and nobody is asked.
+
+| Equipment | Batch | Comes from | Goes to |
+| --- | --- | --- | --- |
+| Whirlpool | Whirlpooling | Brew | Fermentation |
+| Brite tank | Conditioning | Fermentation |  |
+| Canning line | Canning | Conditioning |  |
+| Kegging line | Kegging | Conditioning |  |
+
 What each batch is: something picked once, when the batch starts, that
 holds for the whole batch. Brand is the usual one. It is kept on the batch
 itself, so two brews in flight at once never mix theirs up, and a brand
@@ -225,6 +237,15 @@ Number them in the order they actually run, since nothing else says
 which step comes first:
 
 | Equipment | This batch | Happens inside | Order |
+| --- | --- | --- | --- |
+|  |  |  |  |
+
+Which kinds of batch can each one come from, and go to? List a move once,
+on the batch that records it: a wort cooling goes to a fermentation, a
+canning run comes from a conditioning. Where there is more than one
+possibility, name them all. Leave out a batch that isn't linked to others:
+
+| Equipment | Batch | Comes from | Goes to |
 | --- | --- | --- | --- |
 |  |  |  |  |
 
