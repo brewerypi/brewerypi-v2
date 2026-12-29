@@ -196,3 +196,45 @@ def test_a_batch_type_keeps_calculated_properties_apart(seeded):
     assert batch_type["calculated_properties"] == [
         {"name": "Extract", "calculation": "Batch_size * OE"}
     ]
+
+
+def test_adf_is_worked_out_from_a_reading_and_goes_when_deleted(seeded):
+    from brewerypi.models import Area
+    from brewerypi.services import create_element, get_event_frame_template
+
+    _oe_and_gravity(seeded)
+    adf = mcp_server.create_event_frame_attribute_template(
+        seeded["ef"], "ADF", calculation="(OE - Gravity) / OE * 100"
+    )
+    with mcp_server._Session() as session:
+        batch_type = get_event_frame_template(session, seeded["ef"])
+        site_id = batch_type.element_template.site_id
+        area = Area(abbreviation="C", name="Cellar", site_id=site_id)
+        session.add(area)
+        session.flush()
+        fv1 = create_element(
+            session, batch_type.element_template_id, "FV1",
+            tag_area_id=area.id,
+        ).id
+        session.commit()
+    tags = {
+        w["name"]: w["tag_id"]
+        for w in mcp_server.list_event_frame_attributes(element_id=fv1)
+    }
+    batch = mcp_server.create_event_frame(
+        fv1, seeded["ef"], "FV1 #1", started_at="2026-12-01T08:00:00",
+        properties={"OE": 12.0},
+    )
+    mcp_server.record_tag_value(
+        tags["Gravity"], 6.0, observed_at="2026-12-02T08:00:00"
+    )
+    readings = mcp_server.get_tag_values(tags["ADF"])["readings"]
+    assert [(r["observed_at"][:19], r["value"]) for r in readings] == [
+        ("2026-12-02T08:00:00", 50.0)
+    ]
+    preview = mcp_server.delete_event_frame_attribute_template(adf["id"])
+    assert "and its 1 worked-out value(s)" in preview["message"]
+    batch_preview = mcp_server.delete_event_frame(batch["id"])
+    assert "except the values calculated for it (ADF)" in (
+        batch_preview["message"]
+    )

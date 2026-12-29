@@ -792,11 +792,11 @@ confirm preview is the only bulk path that removes them.
 
 ## Calculated measurements
 
-**Status: storage and rules built; the engine is not.** The columns, the
-`calculation_inputs` table, the formula parser (`formulas.py`), the save
-checks (`services/calculations.py`), the admin tools and the refusals of
-hand entry are in place. Nothing calculates yet: recalculation, filling
-in past batches and the web's *calculated* marker come next.
+**Status: built.** Storage, the formula parser (`formulas.py`), the save
+checks and refusals of hand entry (`services/calculations.py`), the engine
+(`services/recalculation.py`), the admin tools and the web's *calculated*
+marker. What is deliberately not built yet is under *The formula
+language*.
 
 A brewery defines a calculation once, and Brewery Pi records its result
 whenever an input changes: as ordinary readings (a calculated measurement)
@@ -904,6 +904,18 @@ explicit anyway, for databases from before that rule.
   calculated property has one trigger: a property input set, changed or
   cleared recalculates that batch's value (cleared input = no value).
   Readings and window edits never touch it.
+- **The window counts both ends,** as the batch page does: a gravity taken
+  at the moment the batch closes still gives an ADF point. On exclusive
+  equipment batches cannot touch, so no reading is in two windows.
+- **A calculated value goes with what it was calculated for.** Deleting a
+  batch takes its calculated readings (and steps' too), though a batch
+  otherwise owns no readings: a value worked out for a batch means nothing
+  without it. Unwiring a calculated measurement -- deleting it, or the
+  equipment -- deletes all its readings first, so its tag goes too;
+  otherwise the tag would stand unwired, where nothing keeps it right or
+  keeps hands off it. Hand-entered inputs always stay. Wiring a calculated
+  measurement onto equipment later (a tag area assigned) fills in that
+  equipment's batches; unwiring an input recalculates them without it.
 - **Synchronous.** Recalculation runs in the same transaction as the change
   that triggered it: all or nothing, no queue, safe with the operator server,
   admin server and web app writing one SQLite file.
@@ -970,7 +982,7 @@ be derived by parsing anyway.
    measurement input (for now exactly one) and its batch type runs on
    exclusive equipment.
 5. The inputs' units are compatible.
-6. Past batches of that type are filled in (not built yet).
+6. Past batches of that type are filled in.
 
 **Entering one.** The admin tool takes the formula and its inputs by name
 and resolves them to ids; `inputs` defaults to each variable naming the
@@ -996,7 +1008,8 @@ note under *Earmarked*.
 
 | Case | Result |
 |---|---|
-| OE not set | No ADF; the page says to set OE |
+| OE not set | No ADF; the batch page shows ADF as calculated from Gravity and OE, so the missing input is named |
+| OE set later | The whole series appears |
 | OE is 0 | No ADF |
 | Gravity above OE (early reading, dry hop) | Written as negative: it is what the data says |
 

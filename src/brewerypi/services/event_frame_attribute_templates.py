@@ -42,6 +42,7 @@ from brewerypi.services.exceptions import (
     NotFoundError,
     ValidationError,
 )
+from brewerypi.services.recalculation import recalculate_batch_type
 
 # Sentinel: distinguishes "leave unchanged" from "set to None" on update.
 _UNSET = object()
@@ -188,9 +189,15 @@ def create_event_frame_attribute_template(
         )
         session.flush()
     if template.is_property:
+        if template.is_calculated:
+            # fill in the batches already run
+            recalculate_batch_type(
+                session, template.event_frame_template_id
+            )
         return template  # a property has no tag to wire
     # Retroactively wire onto every element instancing the event frame
     # template's element template (elements without a tag area are skipped).
+    # Wiring a calculated measurement fills in that element's batches.
     from brewerypi.services.event_frame_attributes import (
         wire_event_frame_attribute_template,
     )
@@ -309,6 +316,8 @@ def update_event_frame_attribute_template(
             calculation if calculation is not None else template.calculation,
             inputs,
         )
+        # one formula for all of history
+        recalculate_batch_type(session, template.event_frame_template_id)
     session.flush()
     return template
 

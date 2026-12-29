@@ -24,6 +24,7 @@ from brewerypi.services.exceptions import (
     NotSelectableError,
     ValidationError,
 )
+from brewerypi.services.recalculation import recalculate_for_readings
 
 
 def record_tag_value(
@@ -70,6 +71,7 @@ def record_tag_value(
         )
     session.add(reading)
     session.flush()
+    recalculate_for_readings(session, tag_id, [observed_at])
     return reading
 
 
@@ -181,9 +183,14 @@ def update_tag_value(
             tv.value = value
     if observed_at is not None:
         tv.observed_at = _parse_timestamp(observed_at)
-    if (tv.value, tv.lookup_value_id, tv.observed_at) != before:
+    changed = (tv.value, tv.lookup_value_id, tv.observed_at) != before
+    if changed:
         tv.updated_by_id = updated_by_id
     session.flush()
+    if changed:
+        recalculate_for_readings(
+            session, tv.tag_id, {before[2], tv.observed_at}
+        )
     return tv
 
 
@@ -191,8 +198,10 @@ def delete_tag_value(session: Session, value_id: int) -> None:
     """Delete a single recorded reading (never a calculated one)."""
     tv = get_tag_value(session, value_id)
     check_tag_not_calculated(session, tv.tag_id)
+    tag_id, observed_at = tv.tag_id, tv.observed_at
     session.delete(tv)
     session.flush()
+    recalculate_for_readings(session, tag_id, [observed_at])
 
 
 def _resolve_lookup_value(

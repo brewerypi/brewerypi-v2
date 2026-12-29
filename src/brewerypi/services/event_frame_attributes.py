@@ -35,6 +35,11 @@ from brewerypi.services.exceptions import (
     NotFoundError,
     ValidationError,
 )
+from brewerypi.services.recalculation import (
+    clear_calculated_tag,
+    is_calculation_input,
+    recalculate_element,
+)
 
 
 def list_event_frame_attributes(
@@ -107,6 +112,7 @@ def wire_event_frame_attribute(
     )
     session.add(attribute)
     session.flush()
+    _recalculate_if_used(session, element.id, attribute_template)
     return attribute
 
 
@@ -184,16 +190,40 @@ def unwire_event_frame_attribute(
 
     Always succeeds. An owned tag is deleted only when it is disposable --
     no readings and nothing else wired to it; otherwise it is left standing.
+    A calculated measurement's readings go first, so its tag always goes:
+    once unwired nothing would keep them right. Unwiring one of a
+    formula's inputs recalculates that equipment's batches without it.
     """
     attribute = get_event_frame_attribute(
         session, event_frame_attribute_id
     )
     tag_id = attribute.tag_id
     owns = attribute.owns_tag
+    element_id = attribute.element_id
+    template = session.get(
+        EventFrameAttributeTemplate,
+        attribute.event_frame_attribute_template_id,
+    )
+    if template.is_calculated:
+        clear_calculated_tag(session, tag_id)
     session.delete(attribute)
     session.flush()
     if owns:
         _remove_tag_if_disposable(session, tag_id)
+    _recalculate_if_used(session, element_id, template)
+
+
+def _recalculate_if_used(
+    session: Session,
+    element_id: int,
+    template: EventFrameAttributeTemplate,
+) -> None:
+    """Bring an element's calculated values up to date after a calculated
+    measurement or one of a formula's inputs is wired or unwired."""
+    if template.is_calculated or is_calculation_input(session, template.id):
+        recalculate_element(
+            session, element_id, template.event_frame_template_id
+        )
 
 
 def _find_or_create_tag(

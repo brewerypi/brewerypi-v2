@@ -9,6 +9,11 @@
   <p class="muted">{% if element %}On {{ element.name }}{% else %}{{ tag.name }}{% endif %}{% if unit %} · {{ unit }}{% endif %}</p>
   {% if batch %}<p class="muted">Readings during {{ batch.name }}. <a href="/measurements/{{ tag.id }}">See every reading</a></p>{% endif %}
 </div>
+{% if calculated %}
+<section class="section">
+  <p>{{ calculated }}, and worked out again whenever one of those changes, so it isn't entered or corrected here. To change a value, correct what it's calculated from.</p>
+</section>
+{% else %}
 <section class="section" id="record">
   <h2>Record a reading</h2>
   {{ notices(error, warnings) }}
@@ -21,6 +26,7 @@
     {{ save("Record reading", token, warnings, accepted) }}
   </form>
 </section>
+{% endif %}
 <section class="section">
   <h2>{% if batch %}Readings during this batch{% else %}Recent readings{% endif %}</h2>
   {% for reading in readings %}
@@ -29,10 +35,12 @@
       <span class="batch-name">{{ reading.value }}</span>
       <span class="meta">{{ reading.at }}{% if reading.recorded_by %} · {{ reading.recorded_by }}{% endif %}{% if reading.updated_by %} · corrected by {{ reading.updated_by }}{% endif %}</span>
     </span>
+    {% if not calculated %}
     <span class="chips">
       <a class="btn quiet" href="/readings/{{ reading.id }}/edit{{ batch_query }}">Edit</a>
       <a class="btn quiet" href="/readings/{{ reading.id }}/delete{{ batch_query }}">Delete</a>
     </span>
+    {% endif %}
   </div>
   {% else %}
   <div class="empty">No readings yet.</div>

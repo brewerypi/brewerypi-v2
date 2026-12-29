@@ -184,6 +184,36 @@ def check_property_not_calculated(
         raise ValidationError(_hands_off(session, template))
 
 
+def calculated_measurements(
+    session: Session, event_frame_template_id: int
+) -> list[str]:
+    """The names of a batch type's calculated measurements: the readings a
+    batch of it takes with it when deleted."""
+    return list(
+        session.scalars(
+            select(EventFrameAttributeTemplate.name)
+            .where(
+                EventFrameAttributeTemplate.event_frame_template_id
+                == event_frame_template_id,
+                EventFrameAttributeTemplate.is_calculated.is_(True),
+                EventFrameAttributeTemplate.is_property.is_(False),
+            )
+            .order_by(EventFrameAttributeTemplate.name)
+        ).all()
+    )
+
+
+def calculated_from(
+    session: Session, template: EventFrameAttributeTemplate
+) -> str | None:
+    """How a page says where a calculated value comes from, such as
+    "Calculated from Gravity and OE"; None for one entered by hand."""
+    if not template.is_calculated:
+        return None
+    names = [t.name for _, t in calculation_inputs(session, template)]
+    return f"Calculated from {_and(names)}"
+
+
 # -- internals ---------------------------------------------------------------
 
 

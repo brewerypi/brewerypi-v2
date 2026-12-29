@@ -14,6 +14,8 @@ from brewerypi.services.areas import (
     update_area,
 )
 from brewerypi.services.calculations import (
+    calculated_from,
+    calculated_measurements,
     calculated_template_for_tag,
     calculation_inputs,
     calculations_using,
@@ -141,6 +143,7 @@ from brewerypi.services.memberships import (
     membership_site_ids,
     update_membership,
 )
+from brewerypi.services.recalculation import calculated_reading_count
 from brewerypi.services.sites import (
     create_site,
     delete_site,
@@ -192,6 +195,9 @@ __all__ = [
     "attributed_counts",
     "blocking_link",
     "build_tag_name",
+    "calculated_from",
+    "calculated_measurements",
+    "calculated_reading_count",
     "calculated_template_for_tag",
     "calculation_inputs",
     "calculations_using",

@@ -98,6 +98,10 @@ from brewerypi.services.exceptions import (
     NotFoundError,
     ValidationError,
 )
+from brewerypi.services.recalculation import (
+    clear_batch,
+    recalculate_batch,
+)
 
 # Sentinel: distinguishes "leave unchanged" from "set to None" on update.
 _UNSET = object()
@@ -319,6 +323,7 @@ def create_event_frame(
     _write_boundary_values(session, frame, "start", started_at, started_by_id)
     if ended_at is not None:
         _write_boundary_values(session, frame, "end", ended_at, started_by_id)
+    recalculate_batch(session, frame)
     return frame
 
 
@@ -380,13 +385,17 @@ def close_event_frame(
         _write_boundary_values(
             session, open_frame, "end", ended_at, ended_by_id
         )
+        recalculate_batch(
+            session, open_frame, (open_frame.started_at, None)
+        )
     return frame
 
 
 def reopen_event_frame(
     session: Session, event_frame_id: int, updated_by_id: int | None = None
 ) -> EventFrame:
-    """Reopen a closed frame (clear ``ended_at``), leaving readings alone.
+    """Reopen a closed frame (clear ``ended_at``), leaving readings alone
+    (its calculated values are worked out again for the wider window).
 
     Re-runs the overlap and containment guards: reopening extends the window
     to +infinity, which can now collide with a frame started afterwards, push
@@ -422,6 +431,7 @@ def reopen_event_frame(
     frame.ended_by_id = None
     frame.updated_by_id = updated_by_id
     session.flush()
+    recalculate_batch(session, frame)
     return frame
 
 
@@ -439,8 +449,9 @@ def update_event_frame(
     that children still fit, that this frame still sits inside any batch it
     transfers between, and that every transfer linked to this frame still sits
     inside the new window). Readings already written at the old boundaries
-    stay where they are. Setting an end on a running frame closes it, so
-    that person also becomes who ended it.
+    stay where they are; calculated values are worked out again for the new
+    window. Setting an end on a running frame closes it, so that person
+    also becomes who ended it.
     """
     frame = get_event_frame(session, event_frame_id)
     before = (frame.name, frame.started_at, frame.ended_at)
@@ -478,6 +489,8 @@ def update_event_frame(
         elif before[2] is None:
             frame.ended_by_id = updated_by_id
     session.flush()
+    if (frame.started_at, frame.ended_at) != before[1:]:
+        recalculate_batch(session, frame, before[1:])
     return frame
 
 
@@ -565,7 +578,9 @@ def delete_event_frame(session: Session, event_frame_id: int) -> None:
 
     Tags, their readings (including boundary values written by this frame),
     and the element's attribute wiring are all left untouched -- a frame is a
-    window over data it does not own.
+    window over data it does not own. The one exception is what the
+    calculation engine worked out for the frame and its steps: a calculated
+    value means nothing without its batch, so it goes.
     """
     frame = get_event_frame(session, event_frame_id)
     blockers = transfers_blocking_delete(session, event_frame_id)
@@ -592,6 +607,8 @@ def delete_event_frame(session: Session, event_frame_id: int) -> None:
         else:
             message += f" Unlink or delete {transfer} first."
         raise ConflictError(message)
+    for frame_id in _subtree_ids(session, frame.id):
+        clear_batch(session, session.get(EventFrame, frame_id))
     session.delete(frame)
     session.flush()
 

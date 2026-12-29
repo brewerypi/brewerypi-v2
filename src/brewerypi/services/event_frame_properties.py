@@ -35,6 +35,7 @@ from brewerypi.models import (
 )
 from brewerypi.services.calculations import check_property_not_calculated
 from brewerypi.services.exceptions import NotFoundError, ValidationError
+from brewerypi.services.recalculation import recalculate_batch
 from brewerypi.services.tag_values import _resolve_lookup_value
 
 #: What a caller passes for one property: an option's name, a number, or
@@ -43,18 +44,20 @@ PropertyInput = str | float | int | None
 
 
 def property_templates(
-    session: Session, event_frame_template_id: int
+    session: Session, event_frame_template_id: int, entered_only=False
 ) -> list[EventFrameAttributeTemplate]:
-    """The properties a batch type defines, by name."""
+    """The properties a batch type defines, by name; ``entered_only``
+    leaves out the calculated ones, which no form asks for."""
+    stmt = select(EventFrameAttributeTemplate).where(
+        EventFrameAttributeTemplate.event_frame_template_id
+        == event_frame_template_id,
+        EventFrameAttributeTemplate.is_property.is_(True),
+    )
+    if entered_only:
+        stmt = stmt.where(EventFrameAttributeTemplate.is_calculated.is_(False))
     return list(
         session.scalars(
-            select(EventFrameAttributeTemplate)
-            .where(
-                EventFrameAttributeTemplate.event_frame_template_id
-                == event_frame_template_id,
-                EventFrameAttributeTemplate.is_property.is_(True),
-            )
-            .order_by(EventFrameAttributeTemplate.name)
+            stmt.order_by(EventFrameAttributeTemplate.name)
         ).all()
     )
 
@@ -170,6 +173,7 @@ def update_event_frame_property(
         if row is not None:
             session.delete(row)
             session.flush()
+            recalculate_batch(session, frame)
         return None
     number, option_id = _parse(session, template, value)
     if row is None:
@@ -186,6 +190,7 @@ def update_event_frame_property(
         row.lookup_value_id = option_id
         row.updated_by_id = updated_by_id
     session.flush()
+    recalculate_batch(session, frame)
     return row
 
 

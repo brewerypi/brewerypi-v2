@@ -190,7 +190,12 @@ def batch_measurements(session: Session, frame: EventFrame) -> list[dict]:
         if template.is_property:
             continue  # what the batch is, shown with the batch itself
         tag_id = wired.get(template.id)
-        row = {"name": template.name, "tag_id": tag_id, "count": 0}
+        row = {
+            "name": template.name,
+            "tag_id": tag_id,
+            "count": 0,
+            "calculated": services.calculated_from(session, template),
+        }
         if tag_id is not None:
             tag = session.get(Tag, tag_id)
             row["unit"] = unit_of(tag)
@@ -235,6 +240,7 @@ def batch_properties(session: Session, frame: EventFrame) -> list[dict]:
         {
             "name": template.name,
             "required": template.is_required,
+            "calculated": services.calculated_from(session, template),
             "text": (
                 property_text(held[template.name])
                 if template.name in held

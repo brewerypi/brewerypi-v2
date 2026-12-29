@@ -1394,3 +1394,79 @@ def test_two_brands_into_one_fermenter_warn_once(client, world):
     assert _frame(factory, cooling_id).destination_event_frame_id == (
         fermentation_id
     )
+
+
+def _give_extract(factory, ids):
+    """Batch size and OE properties on Fermentation, and Extract
+    calculated from them. Returns their attribute template ids."""
+    with factory() as s:
+        made = {
+            name: create_event_frame_attribute_template(
+                s, ids["fermentation"], name, is_property=True
+            ).id
+            for name in ("Batch size", "OE")
+        }
+        made["Extract"] = create_event_frame_attribute_template(
+            s, ids["fermentation"], "Extract", is_property=True,
+            calculation="Batch_size * OE",
+        ).id
+        s.commit()
+        return made
+
+
+def test_a_calculated_property_is_not_asked_for_but_shown(client, world):
+    factory, ids = world
+    made = _give_extract(factory, ids)
+    url = f"/equipment/{ids['fv03']}/start"
+    form = client.get(url, params={"type_id": ids["fermentation"]}).text
+    assert f'name="property_{made["OE"]}"' in form
+    assert f'name="property_{made["Extract"]}"' not in form
+    started = _press(
+        client,
+        url,
+        _start_data(
+            ids,
+            **{
+                f"property_{made['Batch size']}": "30",
+                f"property_{made['OE']}": "12",
+            },
+        ),
+    )
+    assert started.status_code == 303
+    batch = next(f for f in _frames(factory) if f.name == "Batch 1241")
+    page = client.get(f"/batches/{batch.id}").text
+    shown = page.split("<dt>Extract</dt>")[1].split("</dd>")[0]
+    assert "360" in shown and "Calculated from Batch size and OE" in shown
+    edit = client.get(f"/batches/{batch.id}/edit").text
+    assert f'name="property_{made["OE"]}"' in edit
+    assert f'name="property_{made["Extract"]}"' not in edit
+
+
+def test_a_calculated_property_with_an_input_missing_says_so(client, world):
+    factory, ids = world
+    _give_extract(factory, ids)
+    page = client.get(f"/batches/{ids['running']}").text
+    shown = page.split("<dt>Extract</dt>")[1].split("</dd>")[0]
+    assert "Not worked out yet" in shown
+    assert "Calculated from Batch size and OE" in shown
+
+
+def test_deleting_a_batch_says_its_calculated_values_go(client, world):
+    factory, ids = world
+    with factory() as s:
+        create_event_frame_attribute_template(
+            s, ids["fermentation"], "OE", is_property=True
+        )
+        create_event_frame_attribute_template(
+            s, ids["fermentation"], "Gravity"
+        )
+        create_event_frame_attribute_template(
+            s, ids["fermentation"], "ADF",
+            calculation="(OE - Gravity) / OE * 100",
+        )
+        s.commit()
+    review = client.get(f"/batches/{ids['finished']}/delete").text
+    assert (
+        "Readings and measurements are kept, except ADF, calculated for "
+        "this batch." in review
+    )

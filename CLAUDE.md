@@ -189,7 +189,8 @@ delete guards.
   Open writes default START values as readings at `started_at`; close writes
   END values at `ended_at` and closes open descendants too. Reopen re-runs the
   guards and leaves readings alone. Boundary moves never touch readings — a
-  frame is a lens over data it doesn't own.
+  frame is a lens over data it doesn't own — EXCEPT calculated ones, which
+  the engine replaces for the new window and deletes with the batch.
 - `EventFrameTemplate`: a batch-window type defined
   for an `element_template` (`element_template_id`), self-referential
   (`parent_id`) so a "Brew" on a Brewhouse nests a "Mashing" on the Mash Mixer
@@ -237,9 +238,19 @@ delete guards.
   variable to an input template by id (input RESTRICT, so a used input
   can't be deleted). Parser `formulas.py` (`ast` allow-list, never `eval`;
   unit check), save rules and the hand-entry refusals in
-  `services/calculations.py`; a calculated tag is never shared. Only
-  storage is built -- NOTHING CALCULATES YET; read *Calculated
-  measurements* in `docs/design-decisions.md` before building the engine.
+  `services/calculations.py`; a calculated tag is never shared. The
+  ENGINE (`services/recalculation.py`) is the one writer: synchronous, in
+  the caller's transaction, REPLACING a batch's results (series over the
+  window, both ends counted; property row or none). Triggers: reading
+  writes (`recalculate_for_readings`), property writes and every window
+  change (`recalculate_batch`, old window passed so stale points go),
+  batch delete (`clear_batch`), formula saved/changed
+  (`recalculate_batch_type`), wiring/unwiring a calculated measurement or
+  an input (unwiring a calculated one deletes its readings so the tag
+  goes). A NEW path that writes readings, properties or windows must call
+  it. Web: no box or Edit/Delete for a calculated value, a *Calculated
+  from ...* note instead; forms use `property_templates(entered_only=
+  True)`. Read *Calculated measurements* in `docs/design-decisions.md`.
 - `EventFrame`: one batch window on an element (`element_id`,
   `event_frame_template_id`, self-FK `parent_id`, `name`, `started_at`,
   nullable `ended_at` = open). Half-open `[started_at, ended_at)`; CHECK

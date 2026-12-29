@@ -385,7 +385,7 @@ def test_a_calculated_property_is_not_given_at_the_start(world):
         str(refused.value)
 
 
-def test_a_calculated_property_left_blank_is_left_to_the_engine(world):
+def test_a_calculated_property_left_blank_is_set_by_the_engine(world):
     from brewerypi.services import create_event_frame
 
     session, ids = world
@@ -396,7 +396,7 @@ def test_a_calculated_property_left_blank_is_left_to_the_engine(world):
         properties={"OE": 12.0, "Batch size": 30.0, "Extract": ""},
     )
     assert event_frame_property_values(session, frame.id) == {
-        "Batch size": 30.0, "OE": 12.0
+        "Batch size": 30.0, "Extract": 360.0, "OE": 12.0
     }
 
 

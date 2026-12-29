@@ -733,3 +733,76 @@ def test_a_batch_view_of_a_tag_the_batch_doesnt_measure_is_not_found(
         f"/readings/{ids['reading']}/edit?batch={ids['batch']}",
     ):
         assert client.get(path).status_code == 404, path
+
+
+# -- calculated measurements -----------------------------------------------
+
+
+def _give_adf(factory, ids):
+    """OE (a property, 15 °P on Batch 1240) and ADF from it and Gravity.
+    Returns ADF's tag on FV01."""
+    from brewerypi.models import EventFrame, EventFrameAttributeTemplate
+    from brewerypi.services import update_event_frame_property
+
+    with factory() as s:
+        fermentation = s.get(EventFrame, ids["batch"]).event_frame_template_id
+        plato = s.scalars(
+            select(EventFrameAttributeTemplate.measurement_unit_id).where(
+                EventFrameAttributeTemplate.name == "Gravity"
+            )
+        ).one()
+        create_event_frame_attribute_template(
+            s, fermentation, "OE", measurement_unit_id=plato,
+            is_property=True,
+        )
+        create_event_frame_attribute_template(
+            s, fermentation, "ADF", calculation="(OE - Gravity) / OE * 100"
+        )
+        update_event_frame_property(s, ids["batch"], "OE", 15.0)
+        tag_id = next(
+            w.tag_id
+            for w in s.scalars(select(EventFrameAttribute))
+            if w.element_id == ids["fv01"]
+            and w.event_frame_attribute_template.name == "ADF"
+        )
+        s.commit()
+    return tag_id
+
+
+def test_a_calculated_measurement_page_takes_no_entry(client, world):
+    factory, ids = world
+    adf = _give_adf(factory, ids)
+    text = client.get(f"/measurements/{adf}").text
+    assert "Calculated from Gravity and OE" in text
+    assert "Record a reading" not in text
+    assert "/edit" not in text and "/delete" not in text
+    # Batch 1240's two gravity readings: (15 - 12) / 15 and (15 - 4.5) / 15
+    assert [r.value for r in _readings(factory, adf)] == [20.0, 70.0]
+
+
+def test_a_gravity_recorded_on_the_web_is_worked_into_adf(client, world):
+    factory, ids = world
+    adf = _give_adf(factory, ids)
+    response = _press(
+        client,
+        f"/measurements/{ids['gravity']}",
+        {"value": "3", "observed_at": "2026-01-07T07:30"},
+    )
+    assert response.status_code == 303
+    last = _readings(factory, adf)[-1]
+    assert (last.observed_at, last.value) == (datetime(2026, 1, 7, 13, 30),
+                                              80.0)
+    assert last.recorded_by_id is None
+
+
+def test_a_batch_page_shows_a_calculated_measurement_without_a_box(
+    client, world
+):
+    factory, ids = world
+    adf = _give_adf(factory, ids)
+    text = client.get(f"/batches/{ids['batch']}").text
+    assert f'name="value_{ids["gravity"]}"' in text
+    assert f'name="value_{adf}"' not in text
+    row = text.split(">ADF<")[1].split('class="reading')[0]
+    assert '<span class="batch-name">70</span>' in row  # the latest
+    assert "Calculated from Gravity and OE" in row
