@@ -1150,6 +1150,15 @@ def delete_event_frame(
                         "first."
                     ),
                 }
+            worked_out = services.calculated_measurements(
+                session, frame.event_frame_template_id
+            )
+            kept = (
+                "Readings and tags are kept, except the values "
+                f"calculated for it ({', '.join(worked_out)})."
+                if worked_out
+                else "Readings and tags are kept."
+            )
             return {
                 "confirm_required": True,
                 "event_frame": event_frame_dict(session, frame),
@@ -1157,8 +1166,7 @@ def delete_event_frame(
                 "message": (
                     f"Would delete event frame {event_frame_id} "
                     f"({frame.name}) and {child_count} nested batch(es). "
-                    "Readings and tags are kept. Call again with "
-                    "confirm=true."
+                    f"{kept} Call again with confirm=true."
                 ),
             }
         try:
@@ -2774,8 +2782,9 @@ def create_event_frame_attribute_template(
     of its readings. Adding or subtracting values in different units is
     refused, so write the formula for the units the brewery uses: in
     Plato, ADF has no ``- 1``. Whether it is calculated cannot be changed
-    later. Draft the formula with the user and confirm it, with its units,
-    before creating it.
+    later. Saving it works it out for every batch of this type already
+    run, too. Draft the formula with the user and confirm it, with its
+    units, before creating it.
     """
     with _Session() as session:
         try:
@@ -2827,8 +2836,10 @@ def update_event_frame_attribute_template(
     required (applies to batches started from then on). Changing the type,
     whether it is a property, or whether it is calculated, is not supported
     here. A calculated one's ``calculation`` and/or ``inputs`` can be
-    changed; the formula is checked again as on create. Renaming an input
-    needs no change here: the formula follows it.
+    changed; the formula is checked again as on create, and every batch of
+    this type is worked out again with the new one, so no batch mixes two
+    formulas. Renaming an input needs no change here: the formula follows
+    it.
     """
     kwargs: dict = {}
     if default_start_value is not None:
@@ -2868,6 +2879,9 @@ def delete_event_frame_attribute_template(
 
     Without ``confirm=true`` this only previews. Deleting a property deletes
     its value on every batch that has one; the preview says how many.
+    Deleting a calculated measurement deletes the values worked out for it
+    (they can be worked out again); a measurement entered by hand keeps its
+    readings.
     """
     with _Session() as session:
         try:
@@ -2883,6 +2897,15 @@ def delete_event_frame_attribute_template(
                 if t.is_property and held
                 else ""
             )
+            worked_out = (
+                services.calculated_reading_count(
+                    session, attribute_template_id
+                )
+                if t.is_calculated and not t.is_property
+                else 0
+            )
+            if worked_out:
+                also += f" and its {worked_out} worked-out value(s)"
             return {
                 "confirm_required": True,
                 "event_frame_attribute_template": (

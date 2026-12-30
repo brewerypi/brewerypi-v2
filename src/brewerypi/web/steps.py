@@ -346,7 +346,8 @@ def entry_tags(
     for group in groups:
         frame = session.get(EventFrame, group["frame_id"])
         for m in group["measurements"]:
-            if m["tag_id"] is not None:
+            # a calculated one has no box: only the engine writes it
+            if m["tag_id"] is not None and not m["calculated"]:
                 tags.append(session.get(Tag, m["tag_id"]))
                 frames[m["tag_id"]] = frame
     return tags, frames

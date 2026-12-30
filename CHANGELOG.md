@@ -7,14 +7,21 @@ All notable changes to this project are documented here. The format is based on
 ## [Unreleased]
 
 ### Added
-- Calculated measurements and properties, first part: an admin can define
-  one on a batch type with a formula, such as ADF as
-  `(OE - Gravity) / OE * 100` (`create_event_frame_attribute_template`'s
-  new `calculation` and `inputs`). Saving checks the formula, its inputs
-  and their units; nobody can enter or change a calculated value by hand,
-  and an input can't be deleted while a formula uses it. Nothing is
-  calculated yet: that comes in the next change, so don't define one on a
-  live site until then. **Requires `alembic upgrade head`.**
+- Calculated measurements and properties: an admin defines one on a batch
+  type with a formula, such as ADF as `(OE - Gravity) / OE * 100`
+  (`create_event_frame_attribute_template`'s new `calculation` and
+  `inputs`), and Brewery Pi works it out. A calculated measurement gets a
+  value at each reading of the measurement it follows, within the batch;
+  a calculated property, one value per batch. Every change to an input --
+  a reading recorded, corrected or deleted, a property set or cleared, a
+  batch started, closed, reopened or its times moved -- works the batch
+  out again in the same save, and saving or changing a formula works out
+  every batch already run. Saving checks the formula, its inputs and
+  their units; nobody can enter or change a calculated value by hand, and
+  an input can't be deleted while a formula uses it. The web shows a
+  calculated value with what it is calculated from and no box to type in.
+  Deleting a batch, or a calculated measurement, deletes the values worked
+  out for it. **Requires `alembic upgrade head`.**
 - Batch properties: what a batch is, such as its brand, kept on the batch
   itself rather than on a tag, so two brews running side by side on one
   brewhouse can no longer show each other's brand. An event frame attribute

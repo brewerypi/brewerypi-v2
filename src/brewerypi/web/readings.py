@@ -162,6 +162,7 @@ def create_router(session_factory: Callable[[], Session]) -> APIRouter:
         if observed_at is None:
             observed_at, observed_at_exact = prefill_time(zone)
         element, name = owner(session, tag)
+        calculated = services.calculated_template_for_tag(session, tag.id)
         found = services.list_tag_values(
             session,
             tag.id,
@@ -191,6 +192,11 @@ def create_router(session_factory: Callable[[], Session]) -> APIRouter:
             paging_query={"batch": frame.id} if frame is not None else {},
             name=name,
             element=element,
+            calculated=(
+                services.calculated_from(session, calculated)
+                if calculated is not None
+                else None
+            ),
             unit=unit_of(tag),
             options=(
                 services.selectable_values(session, tag.lookup_id)

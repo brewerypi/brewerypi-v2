@@ -88,7 +88,7 @@ def _property_fields(
     )
     boxes = []
     for template in services.property_templates(
-        session, event_frame_template_id
+        session, event_frame_template_id, entered_only=True
     ):
         options = (
             services.selectable_values(session, template.lookup_id)
@@ -137,7 +137,7 @@ def _typed_properties(
     return {
         template.id: fields.get(f"{PROPERTY_PREFIX}{template.id}", "").strip()
         for template in services.property_templates(
-            session, event_frame_template_id
+            session, event_frame_template_id, entered_only=True
         )
     }
 
@@ -524,7 +524,7 @@ def create_router(session_factory: Callable[[], Session]) -> APIRouter:
                     properties={
                         t.name: fields["typed"][t.id]
                         for t in services.property_templates(
-                            session, template.id
+                            session, template.id, entered_only=True
                         )
                     },
                 )
@@ -796,7 +796,9 @@ def create_router(session_factory: Callable[[], Session]) -> APIRouter:
                 retyped = {
                     template.name: typed[template.id]
                     for template in services.property_templates(
-                        session, frame.event_frame_template_id
+                        session,
+                        frame.event_frame_template_id,
+                        entered_only=True,
                     )
                     if typed[template.id] != shown[template.id]
                 }
@@ -987,7 +989,15 @@ def create_router(session_factory: Callable[[], Session]) -> APIRouter:
                     ],
                 )
             nested = _all_descendants(session, frame)
-            notes = ["Readings and measurements are kept."]
+            worked_out = services.calculated_measurements(
+                session, frame.event_frame_template_id
+            )
+            notes = [
+                "Readings and measurements are kept, except "
+                f"{', '.join(worked_out)}, calculated for this batch."
+                if worked_out
+                else "Readings and measurements are kept."
+            ]
             if nested:
                 notes.insert(
                     0,
