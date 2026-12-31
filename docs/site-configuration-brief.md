@@ -116,14 +116,16 @@ Mashing is the first step of a brew, lautering the second.
 Where the beer moves: which kinds of batch each one can come from and go
 to. List a move once, on the batch that records it. Whirlpooling sends wort
 to a fermentation, so the fermentation doesn't list it again. A batch left
-out can't be linked to another, and nobody is asked.
+out can't be linked to another, and nobody is asked. Where it is required,
+a batch can't start without saying where the beer came from, or finish
+without saying where it went.
 
-| Equipment | Batch | Comes from | Goes to |
-| --- | --- | --- | --- |
-| Whirlpool | Whirlpooling | Brew | Fermentation |
-| Brite tank | Conditioning | Fermentation |  |
-| Canning line | Canning | Conditioning |  |
-| Kegging line | Kegging | Conditioning |  |
+| Equipment | Batch | Comes from | Goes to | Required? |
+| --- | --- | --- | --- | --- |
+| Whirlpool | Whirlpooling | Brew | Fermentation | Goes to |
+| Brite tank | Conditioning | Fermentation |  | No |
+| Canning line | Canning | Conditioning |  | Comes from |
+| Kegging line | Kegging | Conditioning |  | Comes from |
 
 What each batch is: something picked once, when the batch starts, that
 holds for the whole batch. Brand is the usual one. It is kept on the batch
@@ -243,11 +245,13 @@ which step comes first:
 Which kinds of batch can each one come from, and go to? List a move once,
 on the batch that records it: a wort cooling goes to a fermentation, a
 canning run comes from a conditioning. Where there is more than one
-possibility, name them all. Leave out a batch that isn't linked to others:
+possibility, name them all. Say which must always be recorded (Comes from,
+Goes to, Both or No): a batch then can't start without the first, or finish
+without the second. Leave out a batch that isn't linked to others:
 
-| Equipment | Batch | Comes from | Goes to |
-| --- | --- | --- | --- |
-|  |  |  |  |
+| Equipment | Batch | Comes from | Goes to | Required? |
+| --- | --- | --- | --- | --- |
+|  |  |  |  |  |
 
 ### What each batch is
 

@@ -218,7 +218,14 @@ delete guards.
   `allowed_destination_template_ids`; None leaves, `[]` clears), read with
   `services.allowed_flow_templates(template, role)`. Same site only; an end
   `parent_flow` fills in never has rows. Rows go when either template does.
-  Test fixtures must allow what they link. See *Rules* under transfer
+  Test fixtures must allow what they link. REQUIRED ENDS:
+  `is_source_required` / `is_destination_required` on the template (off by
+  default; MCP `source_required` / `destination_required`) refuse a START
+  without a source and a FINISH without a destination, on every path that
+  sets an end; read them with `services.required_flow_ends(template)`,
+  which ignores an end with nothing allowed. `close_event_frame` takes
+  `destination_event_frame_id` to link and close at once. `link_transfer`
+  can change but not clear an end in `required_links(session, frame)`. See *Rules* under transfer
   frames in `docs/design-decisions.md`.
 - `EventFrameAttributeTemplate`: an attribute on an `event_frame_template` —
   same type pattern as `ElementAttributeTemplate` (lookup/numeric/neither,
@@ -521,7 +528,9 @@ with PK `EnterpriseId` and FK `SiteId` — to `enterprises` / `id` / `enterprise
   breadcrumb goes through its parent batch (`navigation.batch_page_trail`).
 - Web sources and destinations: the start form and the transfer page show an
   end only when the batch type allows something there, listing only those
-  types; `batch_actions.linkable_ends` decides it for a batch, and also
+  types; a required source is asked for on the start form, a missing
+  required destination on the close page (a step's button goes there
+  instead of one press). `batch_actions.linkable_ends` decides it for a batch, and also
   counts an end already linked so it can be cleared. No such end = no
   Source / Destination button.
 - Web reading pages (`web/readings.py`, helpers in `web/measurements.py`):

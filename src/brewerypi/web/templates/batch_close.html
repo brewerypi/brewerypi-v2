@@ -17,6 +17,15 @@
     <input id="ended_at" name="ended_at" type="datetime-local" step="1" value="{{ ended_at }}" required>
   </label>
   <input type="hidden" name="ended_at_exact" value="{{ ended_at_exact }}">
+  {% if destinations is not none %}
+  <label class="field" for="destination_id">Destination
+    <select id="destination_id" name="destination_id" required>
+      <option value="">Choose where it went</option>
+      {% for choice in destinations %}<option value="{{ choice.id }}"{% if choice.id|string == destination_id %} selected{% endif %}>{{ choice.label }}</option>{% endfor %}
+    </select>
+  </label>
+  {% if not destinations %}<p class="warn">Nothing it could have gone to was running when it started, and it can't finish without a destination.</p>{% endif %}
+  {% endif %}
   {{ save("Close batch", token, warnings, accepted, "/batches/" ~ frame.id) }}
 </form>
 {% endblock %}

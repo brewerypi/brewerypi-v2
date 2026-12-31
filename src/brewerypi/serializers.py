@@ -116,6 +116,10 @@ def event_frame_template_dict(t: EventFrameTemplate) -> dict:
         "parent_flow": t.parent_flow,
         "allowed_sources": _allowed_ends(t, "source"),
         "allowed_destinations": _allowed_ends(t, "destination"),
+        "source_required": "source" in services.required_flow_ends(t),
+        "destination_required": (
+            "destination" in services.required_flow_ends(t)
+        ),
         "name": t.name,
         "description": t.description,
     }

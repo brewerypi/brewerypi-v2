@@ -256,3 +256,21 @@ def test_transfer_tools_are_on_the_operator_tier():
 
     operator = asyncio.run(names(mcp_server.mcp))
     assert {"link_transfer", "trace_batch_lineage"} <= operator
+
+
+def test_a_required_destination_can_be_given_when_closing(seeded):
+    brew, ferm = brew_and_ferm(seeded)
+    mcp_server.update_event_frame_template(
+        seeded["ko_t"], destination_required=True
+    )
+    ko = mcp_server.create_event_frame(
+        seeded["bh"], seeded["ko_t"], "Knockout",
+        started_at="2026-07-17T08:00", source_event_frame_id=brew["id"],
+    )
+    refused = mcp_server.close_event_frame(ko["id"], "2026-07-17T09:30")
+    assert "can't finish without a destination" in refused["error"]
+    closed = mcp_server.close_event_frame(
+        ko["id"], "2026-07-17T09:30", destination_event_frame_id=ferm["id"]
+    )
+    assert closed["open"] is False
+    assert closed["destination_event_frame_id"] == ferm["id"]

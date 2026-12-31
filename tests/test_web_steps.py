@@ -31,6 +31,7 @@ from brewerypi.services import (
     create_event_frame,
     create_event_frame_attribute_template,
     create_event_frame_template,
+    update_event_frame_template,
 )
 from tests.test_web_batches import (  # noqa: F401
     _at,
@@ -614,3 +615,24 @@ def test_another_sites_user_cant_reach_the_steps(world):
         f"/batches/{ids['running_brew']}"
     )
     assert response.status_code == 404
+
+
+def test_a_step_with_a_required_end_uses_the_pages_that_ask(client, world):
+    factory, ids = world
+    made = _brewhouse(factory, ids)
+    with factory() as s:
+        for step in ("mashing", "lautering"):
+            update_event_frame_template(
+                s,
+                made[step],
+                allowed_source_template_ids=[ids["brew"]],
+                allowed_destination_template_ids=[ids["brew"]],
+                is_source_required=True,
+                is_destination_required=True,
+            )
+        s.commit()
+    steps = _steps(client.get(f"/batches/{ids['running_brew']}").text)
+    assert f'href="/batches/{ids["running_mash"]}/close"' in steps
+    assert f"finish:{ids['running_mash']}" not in steps
+    assert f"/start?type_id={made['lautering']}" in steps
+    assert f"start:{made['lautering']}" not in steps

@@ -16,6 +16,7 @@ from brewerypi.services import (
     delete_event_frame_template,
     get_event_frame_template,
     list_event_frame_templates,
+    required_flow_ends,
     update_event_frame_template,
 )
 
@@ -438,3 +439,72 @@ def test_deleting_a_type_takes_the_rules_naming_it(ctx):
     delete_event_frame_template(session, ferm.id)
     session.expire_all()
     assert _names(brew, "destination") == []
+
+
+# -- required sources and destinations --------------------------------------
+
+def test_an_end_must_allow_something_to_be_required(ctx):
+    session, ids = ctx
+    brew = create_event_frame_template(session, ids["bh"], "Brew")
+    with pytest.raises(ValidationError, match="can't be required"):
+        create_event_frame_template(
+            session, ids["ferm"], "Fermentation", is_source_required=True
+        )
+    ferm = create_event_frame_template(
+        session, ids["ferm"], "Fermentation",
+        allowed_source_template_ids=[brew.id], is_source_required=True,
+    )
+    assert required_flow_ends(ferm) == ["source"]
+    with pytest.raises(ValidationError, match="can't be required"):
+        update_event_frame_template(
+            session, ferm.id, is_destination_required=True
+        )
+
+
+def test_a_required_ends_list_cant_be_emptied_alone(ctx):
+    session, ids = ctx
+    brew = create_event_frame_template(session, ids["bh"], "Brew")
+    ferm = create_event_frame_template(
+        session, ids["ferm"], "Fermentation",
+        allowed_source_template_ids=[brew.id], is_source_required=True,
+    )
+    session.commit()
+    with pytest.raises(ValidationError, match="can't be required"):
+        update_event_frame_template(
+            session, ferm.id, allowed_source_template_ids=[]
+        )
+    session.rollback()
+    update_event_frame_template(
+        session, ferm.id,
+        allowed_source_template_ids=[], is_source_required=False,
+    )
+    assert required_flow_ends(ferm) == []
+
+
+def test_an_end_the_parent_fills_in_is_never_required(ctx):
+    session, ids = ctx
+    brew = create_event_frame_template(session, ids["bh"], "Brew")
+    cooling = create_event_frame_template(
+        session, ids["mm"], "Wort cooling", step_order=1, parent_id=brew.id,
+        allowed_source_template_ids=[brew.id], is_source_required=True,
+    )
+    update_event_frame_template(session, cooling.id, parent_flow="source")
+    assert cooling.is_source_required is False
+    with pytest.raises(ValidationError, match="doesn't need to be required"):
+        update_event_frame_template(
+            session, cooling.id, is_source_required=True
+        )
+
+
+def test_deleting_the_last_allowed_type_stops_requiring_it(ctx):
+    """Otherwise no batch of the type could ever start again."""
+    session, ids = ctx
+    brew = create_event_frame_template(session, ids["bh"], "Brew")
+    ferm = create_event_frame_template(
+        session, ids["ferm"], "Fermentation",
+        allowed_source_template_ids=[brew.id], is_source_required=True,
+    )
+    delete_event_frame_template(session, brew.id)
+    session.expire_all()
+    assert required_flow_ends(ferm) == []
+    update_event_frame_template(session, ferm.id, name="Ferm")

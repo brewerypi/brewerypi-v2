@@ -1121,3 +1121,110 @@ def test_a_link_outlives_the_rule_that_allowed_it(brew_and_ferm):
     # but once cleared it can't be put back
     with pytest.raises(ValidationError, match="can't have a destination"):
         link_transfer(session, ko.id, destination_event_frame_id=ferm.id)
+
+
+# -- required ends ----------------------------------------------------------
+
+def _require(session, template_id, **flags):
+    update_event_frame_template(session, template_id, **flags)
+
+
+def test_a_required_source_is_needed_to_start(brew_and_ferm):
+    session, ids, brew, ferm = brew_and_ferm
+    _require(session, ids["knockout_t"], is_source_required=True)
+    with pytest.raises(ValidationError) as refused:
+        knockout(session, ids, None, ferm.id)
+    assert str(refused.value) == (
+        "Knockout batches can't start without a source. Allowed: Brew."
+    )
+    ko = knockout(session, ids, brew.id, None)
+    with pytest.raises(ValidationError, match="must keep a source"):
+        link_transfer(session, ko.id, source_event_frame_id=None)
+    assert ko.source_event_frame_id == brew.id
+
+
+def test_a_required_destination_is_needed_to_finish(brew_and_ferm):
+    session, ids, brew, ferm = brew_and_ferm
+    _require(session, ids["knockout_t"], is_destination_required=True)
+    ko = knockout(session, ids, brew.id, None)
+    with pytest.raises(ValidationError) as refused:
+        close_event_frame(session, ko.id, D(17, 9, 30))
+    assert "can't finish without a destination. Allowed: Fermentation." in (
+        str(refused.value)
+    )
+    # an end time given any other way finishes it just the same
+    with pytest.raises(ValidationError, match="can't finish without"):
+        update_event_frame(session, ko.id, ended_at=D(17, 9, 30))
+    with pytest.raises(ValidationError, match="can't finish without"):
+        knockout(session, ids, brew.id, None, end=D(17, 9, 30))
+    assert ko.ended_at is None
+    # while it runs, a wrong one can still be taken off
+    link_transfer(session, ko.id, destination_event_frame_id=ferm.id)
+    link_transfer(session, ko.id, destination_event_frame_id=None)
+    close_event_frame(
+        session, ko.id, D(17, 9, 30), destination_event_frame_id=ferm.id
+    )
+    assert ko.destination_event_frame_id == ferm.id
+    with pytest.raises(ValidationError, match="must keep a destination"):
+        link_transfer(session, ko.id, destination_event_frame_id=None)
+
+
+def test_finishing_can_name_a_destination_that_has_closed(brew_and_ferm):
+    """A running batch can't be linked to a closed one, so without this a
+    forgotten destination would leave no way to finish."""
+    session, ids, brew, ferm = brew_and_ferm
+    _require(session, ids["knockout_t"], is_destination_required=True)
+    ko = knockout(session, ids, brew.id, None)
+    close_event_frame(session, ferm.id, D(18, 9))
+    with pytest.raises(ValidationError, match="already closed"):
+        link_transfer(session, ko.id, destination_event_frame_id=ferm.id)
+    close_event_frame(
+        session, ko.id, D(17, 9, 30), destination_event_frame_id=ferm.id
+    )
+    assert ko.ended_at == D(17, 9, 30)
+
+
+def test_a_destination_given_at_the_finish_follows_the_rules(brew_and_ferm):
+    session, ids, brew, ferm = brew_and_ferm
+    ko = knockout(session, ids, brew.id, None)
+    other = create_event_frame(
+        session, ids["bh1"], ids["brew_t"], "Brew #9", started_at=D(17, 5)
+    )
+    with pytest.raises(ValidationError, match="Allowed: Fermentation"):
+        close_event_frame(
+            session, ko.id, D(17, 9, 30), destination_event_frame_id=other.id
+        )
+    assert ko.ended_at is None
+
+
+def test_batches_from_before_the_rule_are_left_alone(brew_and_ferm):
+    session, ids, brew, ferm = brew_and_ferm
+    done = knockout(session, ids, None, None, end=D(17, 9, 30))
+    running = knockout(session, ids, None, None)
+    _require(
+        session, ids["knockout_t"],
+        is_source_required=True, is_destination_required=True,
+    )
+    update_event_frame(session, done.id, ended_at=D(17, 9, 45))
+    link_transfer(session, done.id, destination_event_frame_id=ferm.id)
+    # one still running needs its destination, but isn't asked for a source
+    close_event_frame(
+        session, running.id, D(17, 9, 40), destination_event_frame_id=ferm.id
+    )
+    assert running.source_event_frame_id is None
+
+
+def test_closing_a_batch_names_the_step_missing_its_destination(flow_ctx):
+    session, ids = flow_ctx
+    _require(session, ids["cool_t"], is_destination_required=True)
+    brew = create_event_frame(
+        session, ids["bh1"], ids["brew_t"], "Brew #1", started_at=D(17, 6)
+    )
+    cooling = create_event_frame(
+        session, ids["wc1"], ids["cool_t"], "Cooling #1",
+        started_at=D(17, 9), parent_id=brew.id,
+    )
+    with pytest.raises(ValidationError, match='Wort cooling "Cooling #1"'):
+        close_event_frame(session, brew.id, D(17, 10))
+    # refused before anything was closed
+    assert brew.ended_at is None and cooling.ended_at is None

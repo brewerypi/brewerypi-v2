@@ -29,6 +29,10 @@ moving out of one batch and into another):
   allows at that end; an end with no types listed can't be linked. Only a
   link being made is checked: one recorded before the lists changed stays,
   and can always be cleared.
+* An end the template requires is checked when it has to be known: the source
+  when a batch starts, the destination when it finishes. From then on it can
+  be changed but not cleared. Batches that finished without one are left
+  alone.
 * An endpoint must be a different frame, in the same site, and source and
   destination must differ from each other.
 * Containment, both ends: the transfer's window must sit *within* each
@@ -92,7 +96,10 @@ from brewerypi.models import (
 )
 from brewerypi.services._validation import clean_str
 from brewerypi.services.event_frame_properties import apply_start_properties
-from brewerypi.services.event_frame_templates import allowed_flow_templates
+from brewerypi.services.event_frame_templates import (
+    allowed_flow_templates,
+    required_flow_ends,
+)
 from brewerypi.services.exceptions import (
     ConflictError,
     NotFoundError,
@@ -261,7 +268,9 @@ def create_event_frame(
 
     Passing a source and/or destination makes this frame a transfer: beer
     moving out of one batch and into another. Either may be filled in later
-    with ``link_transfer``. When the template carries a ``parent_flow``, the
+    with ``link_transfer``, unless the template requires a source, or the
+    batch is entered already finished and it requires a destination. When
+    the template carries a ``parent_flow``, the
     parent frame is filled in as that end and only the other is chosen.
 
     ``properties`` maps the batch type's property names (its brand) to
@@ -305,6 +314,12 @@ def create_event_frame(
         template=template,
         chosen=_ENDS - {_implied_end(template, parent_id)},
     )
+    if source_event_frame_id is None:
+        _refuse_missing_end(template, "source", f"{template.name} batches")
+    if ended_at is not None and destination_event_frame_id is None:
+        _refuse_missing_end(
+            template, "destination", f"{template.name} batches"
+        )
     frame = EventFrame(
         element_id=element_id,
         event_frame_template_id=event_frame_template_id,
@@ -332,6 +347,7 @@ def close_event_frame(
     event_frame_id: int,
     ended_at: datetime | None = None,
     ended_by_id: int | None = None,
+    destination_event_frame_id: int | None = None,
 ) -> EventFrame:
     """Close a running frame, writing its default end values.
 
@@ -344,6 +360,11 @@ def close_event_frame(
     the batch it flows through has ended. A transfer that is itself one of the
     descendants being closed here does not block: it ends at this same
     instant, so it still fits.
+
+    Refused too while the batch, or a step closing with it, lacks a
+    destination its type requires. ``destination_event_frame_id`` sets this
+    batch's own in the same call, which also works when that batch has
+    itself closed since: a running batch couldn't be linked to it.
     """
     frame = get_event_frame(session, event_frame_id)
     if frame.ended_at is not None:
@@ -354,6 +375,15 @@ def close_event_frame(
         ended_at = datetime.now(timezone.utc).replace(tzinfo=None)
     closing = _open_self_and_descendants(session, frame)
     closing_ids = {open_frame.id for open_frame in closing}
+    if (
+        destination_event_frame_id is not None
+        and destination_event_frame_id != frame.destination_event_frame_id
+    ):
+        _set_closing_destination(
+            session, frame, destination_event_frame_id, ended_at
+        )
+    for open_frame in closing:
+        _check_can_finish(session, open_frame)
     for open_frame in closing:
         _check_window(open_frame.started_at, ended_at)
         _check_overlap(
@@ -480,6 +510,8 @@ def update_event_frame(
             new_end,
         )
         _check_linked_transfers_fit(session, frame, new_start, new_end)
+        if frame.ended_at is None and new_end is not None:
+            _check_can_finish(session, frame)
         frame.started_at = new_start
         frame.ended_at = new_end
     if (frame.name, frame.started_at, frame.ended_at) != before:
@@ -509,6 +541,8 @@ def link_transfer(
     often starts before anyone has opened the receiving batch. Pass ``None``
     for either endpoint to clear it; omit it to leave it alone. The full set
     of flow rules is re-checked against whatever the frame ends up with.
+    An end the batch must have by now (``required_links``) can be changed
+    but not cleared.
 
     An end implied by the frame's nesting (its template's ``parent_flow``)
     is not a choice: asking to clear it or point it elsewhere is refused, and
@@ -557,6 +591,16 @@ def link_transfer(
             if new != held and role != implied
         },
     )
+    must_have = required_links(session, frame)
+    for role, new, held in (
+        ("source", source, frame.source_event_frame_id),
+        ("destination", destination, frame.destination_event_frame_id),
+    ):
+        if new is None and held is not None and role in must_have:
+            raise ValidationError(
+                f"{_batch_label(session, frame)} must keep a {role}. "
+                "Choose another one instead of clearing it."
+            )
     if (source, destination) != (
         frame.source_event_frame_id,
         frame.destination_event_frame_id,
@@ -566,6 +610,29 @@ def link_transfer(
     frame.destination_event_frame_id = destination
     session.flush()
     return frame
+
+
+def required_links(session: Session, frame: EventFrame) -> set[str]:
+    """The ends this batch must have by now, as its type stands today.
+
+    A source from the start, a destination once finished. A batch from
+    before the rule may still lack one.
+    """
+    template = session.get(EventFrameTemplate, frame.event_frame_template_id)
+    return {
+        role
+        for role in required_flow_ends(template)
+        if role == "source" or frame.ended_at is not None
+    }
+
+
+def needs_destination(session: Session, frame: EventFrame) -> bool:
+    """Whether a batch still lacks the destination it needs to finish."""
+    template = session.get(EventFrameTemplate, frame.event_frame_template_id)
+    return (
+        frame.destination_event_frame_id is None
+        and "destination" in required_flow_ends(template)
+    )
 
 
 def delete_event_frame(session: Session, event_frame_id: int) -> None:
@@ -902,6 +969,63 @@ def _check_allowed_end(
             f"{_batch_label(session, endpoint)} can't be the {role} of a "
             f"{template.name} batch. Allowed: {names}."
         )
+
+
+def _refuse_missing_end(
+    template: EventFrameTemplate, role: str, who: str
+) -> None:
+    """Refuse going on without an end, if the template requires it."""
+    if role not in required_flow_ends(template):
+        return
+    names = ", ".join(
+        dict.fromkeys(t.name for t in allowed_flow_templates(template, role))
+    )
+    moment = "start" if role == "source" else "finish"
+    raise ValidationError(
+        f"{who} can't {moment} without a {role}. Allowed: {names}."
+    )
+
+
+def _check_can_finish(session: Session, frame: EventFrame) -> None:
+    """A batch whose type requires a destination needs one to finish."""
+    if needs_destination(session, frame):
+        _refuse_missing_end(
+            session.get(EventFrameTemplate, frame.event_frame_template_id),
+            "destination",
+            _batch_label(session, frame),
+        )
+
+
+def _set_closing_destination(
+    session: Session,
+    frame: EventFrame,
+    destination_id: int,
+    ended_at: datetime,
+) -> None:
+    """Link the batch a closing one went to, judged as already closed."""
+    template = session.get(EventFrameTemplate, frame.event_frame_template_id)
+    # Refuses a destination the nesting fixes to another batch.
+    source_id, destination_id = _apply_parent_flow(
+        session,
+        template,
+        frame.parent_id,
+        frame.source_event_frame_id,
+        destination_id,
+    )
+    _check_window(frame.started_at, ended_at)
+    _check_transfer_links(
+        session,
+        frame.id,
+        session.get(Element, frame.element_id),
+        source_id,
+        destination_id,
+        frame.started_at,
+        ended_at,
+        template=template,
+        chosen={"destination"} - {_implied_end(template, frame.parent_id)},
+    )
+    frame.source_event_frame_id = source_id
+    frame.destination_event_frame_id = destination_id
 
 
 def _check_transfer_links(

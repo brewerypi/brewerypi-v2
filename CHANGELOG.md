@@ -7,6 +7,16 @@ All notable changes to this project are documented here. The format is based on
 ## [Unreleased]
 
 ### Added
+- A batch type can require its source, its destination or both
+  (`create_`/`update_event_frame_template`'s new `source_required` and
+  `destination_required`). A batch then can't start without its source, or
+  finish without its destination, which the web's start and close pages ask
+  for. `close_event_frame` takes a `destination_event_frame_id`, so a batch
+  can be closed and linked at once. A required end can be changed but not
+  cleared. Batches already finished are left alone; one still running needs
+  its destination to finish. Both are off until an admin turns them on. The
+  configuration brief and workbook ask which are needed. **Requires
+  `alembic upgrade head`.**
 - Calculated measurements and properties: an admin defines one on a batch
   type with a formula, such as ADF as `(OE - Gravity) / OE * 100`
   (`create_event_frame_attribute_template`'s new `calculation` and

@@ -495,6 +495,11 @@ class EventFrameTemplate(Base):
 
     ``flows`` lists the batch types each other end may be; an end with none
     can't be linked at all (see EventFrameTemplateFlow).
+
+    ``is_source_required`` stops a batch starting without its source, and
+    ``is_destination_required`` stops one finishing without its destination.
+    Neither applies to an end with no types listed, or one the parent fills
+    in (service-enforced).
     """
 
     __tablename__ = "event_frame_templates"
@@ -512,6 +517,12 @@ class EventFrameTemplate(Base):
     )
     step_order: Mapped[int] = mapped_column(default=1)
     parent_flow: Mapped[str | None] = mapped_column(String(11))
+    is_source_required: Mapped[bool] = mapped_column(
+        default=False, server_default=text("0")
+    )
+    is_destination_required: Mapped[bool] = mapped_column(
+        default=False, server_default=text("0")
+    )
     name: Mapped[str] = mapped_column(String(45))
     description: Mapped[str | None] = mapped_column(String(255))
 
