@@ -224,6 +224,11 @@ A SENSIBLE SETUP ORDER
    fermentation to a conditioning. A batch type with none, like a brew,
    can't be linked itself, though others can still name it. Work out with
    the user what flows where, and set it once all the batch types exist.
+   An end can also be required (``source_required`` /
+   ``destination_required``): a batch then can't start without its source,
+   or finish without its destination. Before turning one on, check staff
+   already record the batches it would need, and keep a source batch open
+   until the beer has left it: otherwise they are stopped mid-shift.
 7. Create the elements themselves -- FV01 through FV12 -- giving each a tag
    area. Tags and wiring are created automatically at this point, so define
    the templates before the equipment.
@@ -782,6 +787,8 @@ def get_event_frame_template(template_id: int) -> dict:
     ``allowed_sources`` / ``allowed_destinations`` are the kinds of batch
     one of this type can be linked to; empty means that end can't be linked.
     An end named by ``parent_flow`` is recorded by itself.
+    ``source_required`` means a batch can't start without a source;
+    ``destination_required``, that it can't finish without a destination.
     """
     with _Session() as session:
         try:
@@ -933,7 +940,9 @@ def create_event_frame(
     `link_transfer`. Each end can only be a kind of batch the brewery allows
     there: `get_event_frame_template` lists them as ``allowed_sources`` and
     ``allowed_destinations``. When one is empty that end can't be given, so
-    don't ask about it.
+    don't ask about it. With ``source_required`` a batch can't start without
+    a source, so ask for it; with ``destination_required`` it can start
+    without a destination, but not finish.
 
     Some steps already know one end. When the batch type has a
     ``parent_flow`` (see `get_event_frame_template`), the batch it sits
@@ -986,15 +995,28 @@ def create_event_frame(
 
 
 @mcp.tool
-@_guard(event_frame_id=(EventFrame, OPERATE))
+@_guard(
+    event_frame_id=(EventFrame, OPERATE),
+    destination_event_frame_id=(EventFrame, READ),
+)
 def close_event_frame(
-    event_frame_id: int, ended_at: str | None = None
+    event_frame_id: int,
+    ended_at: str | None = None,
+    destination_event_frame_id: int | None = None,
 ) -> dict:
     """Close (end) a running batch.
 
     ``ended_at`` is an ISO 8601 local time, defaulting to now. Records any
     default end values at that time -- setting a vessel back to "Empty", for
     instance -- and closes any nested batches still running inside it.
+
+    Some batch types can't finish without a destination
+    (``destination_required`` in `get_event_frame_template`). If the batch
+    has none yet, ask where the beer went and pass that batch as
+    ``destination_event_frame_id``. A nested batch missing its own is named
+    in the refusal: close that one first, with its destination. Any
+    ``warnings`` in the result say the batches going into the receiving
+    batch hold different values, such as two brands: tell the user.
     """
     with _Session() as session:
         try:
@@ -1005,9 +1027,17 @@ def close_event_frame(
         try:
             end_dt = to_utc(ended_at, zone) if ended_at is not None else None
             frame = services.close_event_frame(
-                session, event_frame_id, end_dt, ended_by_id=caller_id()
+                session,
+                event_frame_id,
+                end_dt,
+                ended_by_id=caller_id(),
+                destination_event_frame_id=destination_event_frame_id,
             )
-            result = event_frame_dict(session, frame)
+            result = (
+                event_frame_dict(session, frame)
+                if destination_event_frame_id is None
+                else _with_property_warnings(session, frame)
+            )
             session.commit()
             return result
         except ServiceError as exc:
@@ -1207,7 +1237,9 @@ def link_transfer(
     elsewhere, and is filled in here if an older batch is missing it. Any
     other end must be a kind of batch the batch type allows
     (``allowed_sources`` / ``allowed_destinations`` in
-    `get_event_frame_template`); clearing an end is always possible.
+    `get_event_frame_template`). An end can be cleared unless the batch type
+    requires it: a required source always, a required destination once the
+    batch has finished. Give the right batch instead.
 
     Any ``warnings`` in the result say the batches going into the receiving
     batch hold different values on a list, such as two brands: tell the user.
@@ -2545,6 +2577,8 @@ def create_event_frame_template(
     parent_flow: str | None = None,
     allowed_source_template_ids: list[int] | None = None,
     allowed_destination_template_ids: list[int] | None = None,
+    source_required: bool = False,
+    destination_required: bool = False,
 ) -> dict:
     """Define a KIND of batch that a kind of equipment runs (admin, write).
 
@@ -2574,6 +2608,10 @@ def create_event_frame_template(
     them -- the Fermentation needs nothing for a wort cooling to go to it. A
     batch type that can link to its own kind is added with
     `update_event_frame_template` afterwards.
+
+    ``source_required`` stops a batch of this type starting without a
+    source, and ``destination_required`` stops it finishing without a
+    destination. Each needs that end to allow something.
     """
     with _Session() as session:
         try:
@@ -2587,6 +2625,8 @@ def create_event_frame_template(
                 parent_flow,
                 allowed_source_template_ids or (),
                 allowed_destination_template_ids or (),
+                source_required,
+                destination_required,
             )
             result = event_frame_template_dict(t)
             session.commit()
@@ -2613,6 +2653,8 @@ def update_event_frame_template(
     clear_parent_flow: bool = False,
     allowed_source_template_ids: list[int] | None = None,
     allowed_destination_template_ids: list[int] | None = None,
+    source_required: bool | None = None,
+    destination_required: bool | None = None,
 ) -> dict:
     """Update an event frame template (admin, write).
 
@@ -2633,6 +2675,12 @@ def update_event_frame_template(
     the ones to keep; ``[]`` means that end can't be linked, and leaving it
     out changes nothing. Links already recorded stay. Setting
     ``parent_flow`` empties the list for that end.
+
+    ``source_required`` stops a batch of this type starting without a
+    source, and ``destination_required`` stops it finishing without a
+    destination; false makes the end optional again. Batches already
+    finished are left alone, but one running now needs its destination to
+    finish. Check first that staff record the batches it would need.
     """
     with _Session() as session:
         kwargs: dict = {
@@ -2641,6 +2689,8 @@ def update_event_frame_template(
             "allowed_destination_template_ids": (
                 allowed_destination_template_ids
             ),
+            "is_source_required": source_required,
+            "is_destination_required": destination_required,
         }
         if make_top_level:
             kwargs["parent_id"] = None

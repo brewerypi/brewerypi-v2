@@ -10,7 +10,7 @@
   {% elif "source" in choices %}
   <label class="field" for="source_id">Source
     <select id="source_id" name="source_id">
-      <option value="">No source</option>
+      {% if "source" not in kept %}<option value="">No source</option>{% endif %}
       {% for choice in choices.source %}<option value="{{ choice.id }}"{% if choice.id|string == source_id %} selected{% endif %}>{{ choice.label }}</option>{% endfor %}
     </select>
   </label>
@@ -20,7 +20,7 @@
   {% elif "destination" in choices %}
   <label class="field" for="destination_id">Destination
     <select id="destination_id" name="destination_id">
-      <option value="">No destination</option>
+      {% if "destination" not in kept %}<option value="">No destination</option>{% endif %}
       {% for choice in choices.destination %}<option value="{{ choice.id }}"{% if choice.id|string == destination_id %} selected{% endif %}>{{ choice.label }}</option>{% endfor %}
     </select>
   </label>

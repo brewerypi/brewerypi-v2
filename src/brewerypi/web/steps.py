@@ -8,10 +8,11 @@ parent, and its name, which is the brew's. So starting or finishing a step
 is one press with the section's shared time, and nothing else finishes
 along with it: steps often overlap.
 
-A step whose type has a required property with no default can't be started
-without a choice, so its button opens the start form with the rest filled
-in. Finishing a step that has running steps of its own opens the close
-page, which lists what closes with it.
+A step whose type requires a source, or has a required property with no
+default, can't be started without a choice, so its button opens the start
+form with the rest filled in. Finishing a step that has running steps of its
+own opens the close page, which lists what closes with it; so does one that
+still needs a destination, which that page asks for.
 
 The page is one form with one time. Each step run's measurements sit
 under it: boxes while it runs, a summary once it has finished. Start and
@@ -45,8 +46,11 @@ def _needs_form(session: Session, template: EventFrameTemplate) -> bool:
     """Whether starting this step needs a choice the page can't make.
 
     A required property with no start default needs one, unless the step
-    draws from its parent, which then supplies it.
+    draws from its parent, which then supplies it. A required source needs
+    one too, since only the parent's is filled in.
     """
+    if "source" in services.required_flow_ends(template):
+        return True
     if template.parent_flow == "source":
         return False
     return any(
@@ -82,7 +86,8 @@ def _run(session: Session, frame: EventFrame) -> dict:
         "open": frame.ended_at is None,
         "started_at": row["started_at"],
         "ended_at": row["ended_at"],
-        "has_open_steps": bool(
+        "needs_close_page": services.needs_destination(session, frame)
+        or bool(
             services.list_event_frames(
                 session, parent_id=frame.id, open_only=True
             )

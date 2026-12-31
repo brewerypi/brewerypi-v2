@@ -28,6 +28,11 @@ Wort cooling may go to a Fermentation. An end with none listed can't be
 linked at all, which is the default, so a Brew offers neither. Changing a
 list never touches batches already linked.
 
+An end with a list can also be required (``is_source_required`` /
+``is_destination_required``). ``services.event_frames`` then won't start a
+batch without its source, or finish one without its destination, which is
+often not known until then.
+
 Each function takes an open Session and raises the service exceptions on rule
 violations. Callers own the transaction; these functions ``flush`` but never
 commit.
@@ -99,6 +104,8 @@ def create_event_frame_template(
     parent_flow: str | None = None,
     allowed_source_template_ids: Collection[int] = (),
     allowed_destination_template_ids: Collection[int] = (),
+    is_source_required: bool = False,
+    is_destination_required: bool = False,
 ) -> EventFrameTemplate:
     """Create an event frame template on an element template.
 
@@ -113,7 +120,8 @@ def create_event_frame_template(
 
     The two ``allowed_`` lists name the batch types each end may be; an end
     left empty can't be linked. A template that may link to its own type is
-    added with an update, once it has an id.
+    added with an update, once it has an id. The two ``_required`` flags each
+    need that end to allow something.
     """
     name = clean_str(name, "name", 45)
     element_template = session.get(ElementTemplate, element_template_id)
@@ -133,6 +141,8 @@ def create_event_frame_template(
         parent_flow=parent_flow,
         description=optional_str(description),
         parent_id=parent_id,
+        is_source_required=is_source_required,
+        is_destination_required=is_destination_required,
     )
     # The lists are checked before the template is added, so a refusal
     # leaves nothing pending in the caller's session.
@@ -146,6 +156,8 @@ def create_event_frame_template(
             "destination", allowed_destination_template_ids,
         ),
     }
+    for role, others in allowed.items():
+        _check_required(template, role, others)
     session.add(template)
     for role, others in allowed.items():
         _set_allowed(template, role, others)
@@ -163,6 +175,8 @@ def update_event_frame_template(
     parent_flow: str | None = _UNSET,  # type: ignore[assignment]
     allowed_source_template_ids: Collection[int] | None = None,
     allowed_destination_template_ids: Collection[int] | None = None,
+    is_source_required: bool | None = None,
+    is_destination_required: bool | None = None,
 ) -> EventFrameTemplate:
     """Update an event frame template; only provided fields change.
 
@@ -183,7 +197,11 @@ def update_event_frame_template(
     The two ``allowed_`` lists each replace what that end allows: an empty
     one allows nothing, ``None`` leaves it. Links already recorded stay, even
     ones no longer allowed. An end that ``parent_flow`` takes over loses its
-    list, since it is no longer a choice.
+    list, since it is no longer a choice, and stops being required.
+
+    ``is_source_required`` / ``is_destination_required`` change only when
+    given. A required end can't have its list emptied unless the same call
+    makes it optional.
     """
     template = get_event_frame_template(session, template_id)
     new_parent_id = template.parent_id if parent_id is _UNSET else parent_id
@@ -220,10 +238,18 @@ def update_event_frame_template(
         template.parent_id = parent_id
     template.step_order = new_step_order
     template.parent_flow = new_parent_flow
-    for role, ids in (
-        ("source", allowed_source_template_ids),
-        ("destination", allowed_destination_template_ids),
+    for role, ids, required in (
+        ("source", allowed_source_template_ids, is_source_required),
+        (
+            "destination",
+            allowed_destination_template_ids,
+            is_destination_required,
+        ),
     ):
+        if required is not None:
+            setattr(template, f"is_{role}_required", required)
+        elif role == new_parent_flow:
+            setattr(template, f"is_{role}_required", False)
         if ids is not None:
             _set_allowed(
                 template,
@@ -234,6 +260,12 @@ def update_event_frame_template(
             )
         elif role == new_parent_flow:
             _set_allowed(template, role, [])
+        # Only when this call touches it, so deleting the last type an end
+        # allowed doesn't get in the way of renaming this one.
+        if ids is not None or required:
+            _check_required(
+                template, role, allowed_flow_templates(template, role)
+            )
     session.flush()
     return template
 
@@ -250,6 +282,21 @@ def allowed_flow_templates(
         (f.allowed_template for f in template.flows if f.role == role),
         key=lambda t: (t.name, t.id),
     )
+
+
+def required_flow_ends(template: EventFrameTemplate) -> list[str]:
+    """The ends a batch of this type must have, of "source", "destination".
+
+    An end nothing is allowed at is never required, whatever the flag says:
+    deleting the last batch type it allowed would otherwise stop every batch
+    of this one from starting or finishing.
+    """
+    return [
+        role
+        for role in PARENT_FLOWS
+        if getattr(template, f"is_{role}_required")
+        and allowed_flow_templates(template, role)
+    ]
 
 
 def delete_event_frame_template(
@@ -393,6 +440,26 @@ def _resolve_allowed(
             )
         allowed.append(other)
     return allowed
+
+
+def _check_required(
+    template: EventFrameTemplate,
+    role: str,
+    allowed: Collection[EventFrameTemplate],
+) -> None:
+    """Refuse requiring an end that is filled in, or can't be linked."""
+    if not getattr(template, f"is_{role}_required"):
+        return
+    if template.parent_flow == role:
+        raise ValidationError(
+            f"{template.name}'s {role} is always the batch it runs inside "
+            "(parent_flow), so it doesn't need to be required"
+        )
+    if not allowed:
+        raise ValidationError(
+            f"{template.name}'s {role} can't be required while no batch "
+            f"type is allowed there (allowed_{role}_template_ids)"
+        )
 
 
 def _set_allowed(

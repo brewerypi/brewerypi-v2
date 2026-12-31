@@ -160,6 +160,31 @@ Fermentation list nothing.
 - The migration allowed every pair already linked. Types a site had set up
   but never linked had to be added by hand.
 
+**An end can be required, checked when it has to be known.**
+`is_source_required` stops a batch starting without its source: beer comes
+out of something that already exists. `is_destination_required` stops one
+finishing without its destination, not starting, because the destination is
+set late (above). Both are off by default.
+
+- *It blocks rather than warns* (the user's decision), as a required
+  property does: a warning people can press past leaves holes in the
+  lineage. The cost is that one missing record holds up the next batch on
+  exclusive equipment, so turn it on only where staff record the batches it
+  needs and keep a source open until the beer has left it.
+- *A required end needs a list*, and never applies to an end `parent_flow`
+  fills in. If deleting a batch type empties the list, the end stops being
+  required (`required_flow_ends`), or no batch could start again.
+- *Required means it can be changed, not cleared*: a source always, a
+  destination once the batch has finished.
+- *Finished batches are left alone.* One running when the rule arrives needs
+  its destination to finish, but isn't asked for a source.
+- *Closing can name the destination* (`close_event_frame`'s
+  `destination_event_frame_id`). Linking first and closing second fails when
+  the receiving batch has closed since, because a running batch can't link
+  to a closed one; a required destination would then have no way out.
+- *A step lacking its destination stops its parent closing*, named in the
+  refusal, before anything is closed.
+
 **Timing is contained at both ends.** A transfer's window must sit *within*
 each endpoint's window: beer cannot leave a batch that had not started or had
 already finished. An open endpoint runs to +infinity, so it constrains only
@@ -405,10 +430,11 @@ step is a press too.
   double mash or a second wort cooling into a propagation tank. Step order
   is only a hint: the first step that hasn't run and has free equipment
   gets the main button, and nothing is enforced.
-- **Two cases still need a page.** A step whose type has a required
-  property with no default opens the start form with the rest filled in.
-  Finishing a step that has running steps of its own opens the close page,
-  which lists what closes with it.
+- **Some cases still need a page.** A step whose type requires a source, or
+  has a required property with no default, opens the start form with the
+  rest filled in. Finishing a step that has running steps of its own, or
+  still needs a destination, opens the close page, which lists what closes
+  with it and asks where the beer went.
 - **"... anyway" repeats only the press that was warned.** The accepted key
   names the button as well as the warnings.
 - **Enter never presses a step's button.** Enter presses a form's first

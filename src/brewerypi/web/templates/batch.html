@@ -82,7 +82,7 @@
       <div class="reading">
         <a class="meta" href="/batches/{{ run.id }}">{{ run.element_name }} · {% if run.open %}running since {{ run.started_at | local_time }}{% else %}{{ run.started_at | local_time }} to {{ run.ended_at | local_time }}{% endif %}</a>
         {% if entry and run.open %}
-        {% if run.has_open_steps %}<a class="btn" href="/batches/{{ run.id }}/close">Finish {{ row.name }}</a>
+        {% if run.needs_close_page %}<a class="btn" href="/batches/{{ run.id }}/close">Finish {{ row.name }}</a>
         {% else %}<button class="btn" type="submit" formaction="/batches/{{ batch.id }}/steps" name="action" value="finish:{{ run.id }}">Finish {{ row.name }}{% if row.runs | selectattr("open") | list | length > 1 %} on {{ run.element_name }}{% endif %}</button>{% endif %}
         {% endif %}
       </div>

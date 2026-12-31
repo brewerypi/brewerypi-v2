@@ -344,6 +344,36 @@ def _transfer_choices(
     return keep
 
 
+def _missing_destination(
+    session: Session, user: CurrentUser, frame: EventFrame
+) -> list[dict] | None:
+    """What a closing batch could have gone to, when it still has to say.
+
+    None when there is nothing to ask. One that has closed since this batch
+    started is offered too: whether it stayed open long enough depends on
+    the end time, which the service checks.
+    """
+    if not services.needs_destination(session, frame):
+        return None
+    template = session.get(EventFrameTemplate, frame.event_frame_template_id)
+    candidates = services.list_event_frames(
+        session,
+        site_id=_site_id(session, session.get(Element, frame.element_id)),
+        event_frame_template_ids=[
+            t.id
+            for t in services.allowed_flow_templates(template, "destination")
+        ],
+        limit=_TRANSFER_CHOICES,
+    )
+    return [
+        _choice(session, other)
+        for other in access.visible(session, user, candidates)
+        if other.id not in (frame.id, frame.source_event_frame_id)
+        and other.started_at <= frame.started_at
+        and (other.ended_at is None or other.ended_at > frame.started_at)
+    ]
+
+
 def create_router(session_factory: Callable[[], Session]) -> APIRouter:
     """Build the batch write pages over the given database."""
     router = APIRouter()
@@ -421,6 +451,7 @@ def create_router(session_factory: Callable[[], Session]) -> APIRouter:
             parent_id=parent_id
             or (str(parents[0]["id"]) if len(parents) == 1 else ""),
             ends=ends,
+            required_ends=services.required_flow_ends(template),
             source_id=source_id,
             destination_id=destination_id,
             props=_property_fields(session, template.id, typed),
@@ -547,9 +578,11 @@ def create_router(session_factory: Callable[[], Session]) -> APIRouter:
     def close_form(
         request,
         session,
+        user,
         frame,
         ended_at="",
         ended_at_exact="",
+        destination_id="",
         error=None,
         status_code=200,
         warnings=(),
@@ -575,6 +608,8 @@ def create_router(session_factory: Callable[[], Session]) -> APIRouter:
                 for s in steps
             ],
             end_values=_end_values(session, [frame, *steps]),
+            destinations=_missing_destination(session, user, frame),
+            destination_id=destination_id,
             error=error,
             **_form_extras(request, list(warnings)),
         )
@@ -591,7 +626,7 @@ def create_router(session_factory: Callable[[], Session]) -> APIRouter:
                 return RedirectResponse(
                     f"/batches/{batch_id}", status_code=303
                 )
-            return close_form(request, session, frame)
+            return close_form(request, session, user, frame)
 
     @router.post("/batches/{batch_id}/close")
     def close_batch(
@@ -599,17 +634,22 @@ def create_router(session_factory: Callable[[], Session]) -> APIRouter:
         batch_id: int,
         ended_at: str = Form(""),
         ended_at_exact: str = Form(""),
+        destination_id: str = Form(""),
         accepted: str = Form(""),
         token: str = Form(""),
         user: CurrentUser = Depends(signed_in_user),
     ):
         with session_factory() as session:
             frame = operable(session, user, EventFrame, batch_id)
+            destination = parse_id(destination_id)
+            access.check_rows(
+                session, user, [(EventFrame, destination, READ)]
+            )
 
             def again(**notice):
                 return close_form(
-                    request, session, frame, ended_at, ended_at_exact,
-                    **notice,
+                    request, session, user, frame, ended_at, ended_at_exact,
+                    destination_id, **notice,
                 )
 
             if frame.ended_at is not None:
@@ -623,7 +663,11 @@ def create_router(session_factory: Callable[[], Session]) -> APIRouter:
             try:
                 end = parse_time(ended_at, zone, "end", ended_at_exact)
                 services.close_event_frame(
-                    session, frame.id, end, ended_by_id=caller_id()
+                    session,
+                    frame.id,
+                    end,
+                    ended_by_id=caller_id(),
+                    destination_event_frame_id=destination,
                 )
             except ServiceError as exc:
                 session.rollback()
@@ -631,6 +675,8 @@ def create_router(session_factory: Callable[[], Session]) -> APIRouter:
                     raise
                 return again(error=str(exc), status_code=400)
             warnings = future_warning(end, "That end time")
+            if destination is not None:
+                warnings += _conflict_warnings(session, frame)
             if unaccepted(warnings, accepted):
                 session.rollback()
                 return again(warnings=warnings)
@@ -876,6 +922,12 @@ def create_router(session_factory: Callable[[], Session]) -> APIRouter:
                 _choice(session, parent)["label"] if parent else None
             ),
             choices=choices,
+            # What it has and must keep: changed, not cleared.
+            kept=[
+                role
+                for role in services.required_links(session, frame)
+                if getattr(frame, f"{role}_event_frame_id") is not None
+            ],
             source_id=(
                 str(frame.source_event_frame_id or "")
                 if source_id is None

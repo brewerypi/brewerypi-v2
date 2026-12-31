@@ -1470,3 +1470,82 @@ def test_deleting_a_batch_says_its_calculated_values_go(client, world):
         "Readings and measurements are kept, except ADF, calculated for "
         "this batch." in review
     )
+
+
+# -- required ends ----------------------------------------------------------
+
+
+def _require(factory, ids, **flags):
+    """Make a Fermentation's ends required (it may link to its own kind)."""
+    with factory() as s:
+        update_event_frame_template(s, ids["fermentation"], **flags)
+        s.commit()
+
+
+def test_a_required_source_is_asked_for_at_the_start(client, world):
+    factory, ids = world
+    _require(factory, ids, is_source_required=True)
+    url = f"/equipment/{ids['fv03']}/start?type_id={ids['fermentation']}"
+    page = client.get(url).text
+    assert "Source (optional)" not in page
+    assert '<select id="source_id" name="source_id" required>' in page
+    before = len(_frames(factory))
+    refused = _press(
+        client, f"/equipment/{ids['fv03']}/start", _start_data(ids)
+    )
+    assert refused.status_code == 400
+    assert "start without a source" in refused.text
+    assert len(_frames(factory)) == before
+    saved = _press(
+        client,
+        f"/equipment/{ids['fv03']}/start",
+        _start_data(ids, source_id=str(ids["running"])),
+    )
+    assert saved.status_code == 303
+    new = _frames(factory)[-1]
+    assert new.source_event_frame_id == ids["running"]
+    # and the transfer page offers to change it, not to clear it
+    transfer = client.get(f"/batches/{new.id}/transfer").text
+    assert "No source" not in transfer
+    assert "No destination" in transfer
+
+
+def test_a_required_destination_is_asked_for_at_the_finish(client, world):
+    factory, ids = world
+    with factory() as s:
+        moving = create_event_frame(
+            s, ids["fv03"], ids["fermentation"], "Moving", started_at=_at(12)
+        ).id
+        s.commit()
+    url = f"/batches/{moving}/close"
+    assert 'name="destination_id"' not in client.get(url).text
+    _require(factory, ids, is_destination_required=True)
+    page = client.get(url).text
+    assert "Batch 1240" in page  # running since before it
+    assert "Batch 1239" not in page  # finished before it started
+    data = {"ended_at": "2026-01-13T06:00"}
+    refused = _press(client, url, data)
+    assert refused.status_code == 400
+    assert "finish without a destination" in refused.text
+    assert _frame(factory, moving).ended_at is None
+    saved = _press(
+        client, url, data | {"destination_id": str(ids["running"])}
+    )
+    assert saved.status_code == 303
+    done = _frame(factory, moving)
+    assert done.ended_at == _at(13)
+    assert done.destination_event_frame_id == ids["running"]
+
+
+def test_another_companys_batch_cant_be_the_finish_destination(client, world):
+    factory, ids = world
+    response = _press(
+        client,
+        f"/batches/{ids['running']}/close",
+        {
+            "ended_at": "2026-01-13T06:00",
+            "destination_id": str(ids["other_batch"]),
+        },
+    )
+    assert response.status_code == 404
+    assert _frame(factory, ids["running"]).ended_at is None

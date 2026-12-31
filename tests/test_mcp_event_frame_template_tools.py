@@ -164,3 +164,23 @@ def test_allowed_ends_round_trip(seeded):
         ferm["id"], allowed_source_template_ids=[]
     )
     assert cleared["allowed_sources"] == []
+
+
+def test_required_ends_round_trip(seeded):
+    brew = mcp_server.create_event_frame_template(seeded["bh"], "Brew")
+    ferm = mcp_server.create_event_frame_template(
+        seeded["ferm"], "Fermentation",
+        allowed_source_template_ids=[brew["id"]], source_required=True,
+    )
+    assert ferm["source_required"] is True
+    assert ferm["destination_required"] is False
+    renamed = mcp_server.update_event_frame_template(ferm["id"], name="Ferm")
+    assert renamed["source_required"] is True  # left out, so unchanged
+    refused = mcp_server.update_event_frame_template(
+        ferm["id"], destination_required=True
+    )
+    assert "can't be required" in refused["error"]
+    off = mcp_server.update_event_frame_template(
+        ferm["id"], source_required=False
+    )
+    assert off["source_required"] is False

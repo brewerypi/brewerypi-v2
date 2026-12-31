@@ -27,17 +27,18 @@
   {% if template.parent_flow == "source" %}
   <p class="muted">Its source is the batch it's part of.</p>
   {% elif "source" in ends %}
-  <label class="field" for="source_id">Source (optional)
-    <select id="source_id" name="source_id">
-      <option value="">No source</option>
+  <label class="field" for="source_id">Source{% if "source" not in required_ends %} (optional){% endif %}
+    <select id="source_id" name="source_id"{% if "source" in required_ends %} required{% endif %}>
+      <option value="">{{ "Choose where it comes from" if "source" in required_ends else "No source" }}</option>
       {% for choice in ends.source %}<option value="{{ choice.id }}"{% if choice.id|string == source_id %} selected{% endif %}>{{ choice.label }}</option>{% endfor %}
     </select>
   </label>
+  {% if "source" in required_ends and not ends.source %}<p class="warn">Nothing it could come from is running, and it can't start without a source.</p>{% endif %}
   {% endif %}
   {% if template.parent_flow == "destination" %}
   <p class="muted">Its destination is the batch it's part of.</p>
   {% elif "destination" in ends %}
-  <label class="field" for="destination_id">Destination (optional)
+  <label class="field" for="destination_id">Destination ({{ "needed to finish" if "destination" in required_ends else "optional" }})
     <select id="destination_id" name="destination_id">
       <option value="">No destination, or not known yet</option>
       {% for choice in ends.destination %}<option value="{{ choice.id }}"{% if choice.id|string == destination_id %} selected{% endif %}>{{ choice.label }}</option>{% endfor %}
