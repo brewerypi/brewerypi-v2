@@ -7,7 +7,7 @@
   <h2>Running now</h2>
   {{ type_filter(running_filter, "Show running batch type") }}
   {% for area in running %}
-  <h3>{{ area.name }}</h3>
+  <h3 class="area">{{ area.name }} ({{ area["items"] | length }})</h3>
   {% for batch in area["items"] %}{{ batch_card(batch, True) }}{% endfor %}
   {% else %}
   <div class="empty">{% if running_type %}No {{ running_type }} batches are running at {{ site.name }}.{% else %}No batches are running at {{ site.name }}.{% endif %}</div>
@@ -16,7 +16,7 @@
 <section class="section">
   <h2>Equipment</h2>
   {% for area in equipment %}
-  <h3>{{ area.name }}</h3>
+  <h3 class="area">{{ area.name }}</h3>
   <div class="chips">
     {% for item in area["items"] %}
     <a class="chip{% if item.busy %} busy{% endif %}" href="/equipment/{{ item.id }}">

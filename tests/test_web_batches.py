@@ -267,7 +267,7 @@ def test_finished_page_lists_only_finished_batches(client, world):
 def _headed(text: str, section: str) -> dict[str, str]:
     """A site page section's groups: what is under each heading, in order."""
     part = text.split(f"<h2>{section}</h2>")[1].split("</section>")[0]
-    groups = [g.split("</h3>") for g in part.split("<h3>")[1:]]
+    groups = [g.split("</h3>") for g in part.split('<h3 class="area">')[1:]]
     return {name: rest for name, rest in groups}
 
 
@@ -282,11 +282,14 @@ def test_site_page_groups_batches_and_equipment_by_area(client, world):
         s.commit()
     text = client.get(f"/sites/{ids['spr']}").text
     running = _headed(text, "Running now")
-    assert list(running) == ["Brewhouse", "Cellar", "No area set"]
-    assert "Brew 88" in running["Brewhouse"]
-    assert "Mash 88" in running["Brewhouse"]
-    assert "Batch 1240" in running["Cellar"]
-    assert "Move 1239" in running["No area set"]  # FV02 has none
+    # Counted as the filter counts: a step is part of its batch.
+    assert list(running) == [
+        "Brewhouse (1)", "Cellar (1)", "No area set (1)"
+    ]
+    assert "Brew 88" in running["Brewhouse (1)"]
+    assert "Mash 88" in running["Brewhouse (1)"]
+    assert "Batch 1240" in running["Cellar (1)"]
+    assert "Move 1239" in running["No area set (1)"]  # FV02 has none
     equipment = _headed(text, "Equipment")
     assert list(equipment) == ["Brewhouse", "Cellar", "No area set"]
     assert "BH1" in equipment["Brewhouse"]
@@ -296,7 +299,7 @@ def test_site_page_groups_batches_and_equipment_by_area(client, world):
     only = client.get(
         f"/sites/{ids['spr']}", params={"running": "Fermentation"}
     ).text
-    assert list(_headed(only, "Running now")) == ["Cellar"]
+    assert list(_headed(only, "Running now")) == ["Cellar (1)"]
     assert list(_headed(only, "Equipment")) == list(equipment)
 
 
@@ -334,6 +337,7 @@ def test_running_batches_filter_by_type(client, world):
     url = f"/sites/{ids['spr']}"
     everything = client.get(url).text
     assert 'aria-label="Show running batch type"' in everything
+    assert "Filter by batch type" in everything
     assert 'All <span class="pill">3</span>' in everything
     assert f'href="{url}?running=Transfer+out"' in everything
     shown = client.get(url, params={"running": "Fermentation"}).text

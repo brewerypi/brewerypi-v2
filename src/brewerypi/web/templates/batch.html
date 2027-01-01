@@ -44,7 +44,7 @@
   <h2>Properties</h2>
   {% for p in properties %}{{ property_row(p, form) }}{% endfor %}
   {% if has_property_boxes %}
-  <div class="actions"><button class="btn{% if has_boxes and entry %} quiet{% endif %}" id="save-properties" type="submit">Save properties{% if form.warnings and not form.action %} anyway{% endif %}</button></div>
+  <div class="actions"><button class="btn" id="save-properties" type="submit">Save properties{% if form.warnings and not form.action %} anyway{% endif %}</button></div>
   {% endif %}
 </section>
 {% endif %}

@@ -33,6 +33,7 @@
 {# A row of buttons narrowing a list to one batch type; empty, no row. #}
 {% macro type_filter(buttons, label) %}
 {% if buttons %}
+<p class="meta">Filter by batch type</p>
 <nav class="chips" aria-label="{{ label }}">
   {% for button in buttons %}
   <a class="chip{% if button.on %} on{% endif %}" href="{{ button.href }}"{% if button.on %} aria-current="true"{% endif %}>{{ button.name }} <span class="pill">{{ button.count }}</span></a>
