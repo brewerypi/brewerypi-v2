@@ -3746,7 +3746,13 @@ def main() -> None:
     tier = os.getenv("MCP_ROLE", "operator")
     if tier not in TIERS:
         raise SystemExit(f"MCP_ROLE must be one of {', '.join(TIERS)}")
+    # FastMCP's default: on localhost, refuse any other hostname (421).
+    host_check = None
     if mcp_auth.auth_mode() == "authkit":
+        # Caddy forwards the public hostname to localhost, so that default
+        # would refuse every real request. Sign-in protects the server here;
+        # without it (below) the check is all there is, so it stays on.
+        host_check = False
         mcp.auth = mcp_auth.build_auth_provider()
         mcp.add_middleware(
             mcp_auth.SignInMiddleware(lambda: _Session(), tier)
@@ -3759,7 +3765,13 @@ def main() -> None:
     host = os.getenv("MCP_HOST", "127.0.0.1")
     port = int(os.getenv("MCP_PORT", "8000"))
     path = os.getenv("MCP_PATH", "/mcp")
-    mcp.run(transport="http", host=host, port=port, path=path)
+    mcp.run(
+        transport="http",
+        host=host,
+        port=port,
+        path=path,
+        host_origin_protection=host_check,
+    )
 
 
 if __name__ == "__main__":
