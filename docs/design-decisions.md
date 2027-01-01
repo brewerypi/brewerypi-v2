@@ -951,6 +951,21 @@ explicit anyway, for databases from before that rule.
   mixes two formulas. Saving a formula fills in past batches.
 - **Units are checked when the formula is saved,** not on every reading:
   OE and Gravity in different units is refused.
+- **Rounded only where it is shown.** A formula gives far more digits than
+  anyone reads (an ADF of 83.05084745762711 %), so a calculated attribute
+  takes `decimal_places` (0-6). The engine always stores the full value:
+  rounding before storing would carry the error into every later
+  calculation and lose it for good. The web shows the value to that many
+  places, trailing zeros included (83.10 at 2), rounding half up from the
+  number as written, as a person would (2.5 at 0 is 3). Left blank, it
+  shows as stored. MCP returns the full value with `decimal_places` beside
+  it, and the instructions tell Claude to report to that many places and
+  to work out averages from the full values. Only calculated attributes
+  take it: a hand-entered value already shows as precisely as it was
+  typed. It is set on the attribute rather than on the unit because one
+  unit can need two precisions (ADF to 1 place, ABV to 2, both in %). It
+  changes only the display, so unlike the formula it can be changed at any
+  time and rewrites nothing.
 
 ### How it is stored
 
@@ -964,9 +979,13 @@ On `event_frame_attribute_templates`, two new columns:
   `(OE - Gravity) / OE * 100`. The result's unit is the template's existing
   `measurement_unit_id` (`%` for ADF).
 
+A third, `decimal_places` (integer, nullable), came later: how many places
+a calculated value is shown to (*Rounded only where it is shown*).
+
 Database CHECKs: `calculation` is set exactly when `is_calculated` is; a
 calculated template is not required, has no start or end defaults, and has
-no lookup (it must be numeric). Calculated and `is_property` together is
+no lookup (it must be numeric); `decimal_places` is set only on a
+calculated template, from 0 to 6. Calculated and `is_property` together is
 allowed: that is a calculated property, stored in `event_frame_properties`
 like any other.
 

@@ -647,6 +647,9 @@ def test_deleting_a_batch_takes_its_properties():
          "default_start_value": 1.0},  # no defaults
         {"is_calculated": True, "calculation": "x",
          "default_end_lookup_value_id": 1},
+        {"decimal_places": 1},  # decimal places are for calculated ones
+        {"is_calculated": True, "calculation": "x", "decimal_places": -1},
+        {"is_calculated": True, "calculation": "x", "decimal_places": 7},
     ],
 )
 def test_calculated_template_checks(fields):

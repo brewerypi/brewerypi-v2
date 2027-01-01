@@ -194,7 +194,11 @@ def test_a_batch_type_keeps_calculated_properties_apart(seeded):
     assert [p["name"] for p in batch_type["properties"]] == \
         ["Batch size", "OE"]
     assert batch_type["calculated_properties"] == [
-        {"name": "Extract", "calculation": "Batch_size * OE"}
+        {
+            "name": "Extract",
+            "calculation": "Batch_size * OE",
+            "decimal_places": None,
+        }
     ]
 
 
@@ -232,9 +236,56 @@ def test_adf_is_worked_out_from_a_reading_and_goes_when_deleted(seeded):
     assert [(r["observed_at"][:19], r["value"]) for r in readings] == [
         ("2026-12-02T08:00:00", 50.0)
     ]
+    assert mcp_server.get_tag_values(tags["ADF"])["decimal_places"] is None
+    mcp_server.update_event_frame_attribute_template(
+        adf["id"], decimal_places=1
+    )
+    assert mcp_server.get_tag_values(tags["ADF"])["decimal_places"] == 1
+    assert mcp_server.get_tag_values(tags["Gravity"])["decimal_places"] \
+        is None
     preview = mcp_server.delete_event_frame_attribute_template(adf["id"])
     assert "and its 1 worked-out value(s)" in preview["message"]
     batch_preview = mcp_server.delete_event_frame(batch["id"])
     assert "except the values calculated for it (ADF)" in (
         batch_preview["message"]
     )
+
+
+def test_decimal_places_are_set_changed_and_cleared(seeded):
+    _oe_and_gravity(seeded)
+    made = mcp_server.create_event_frame_attribute_template(
+        seeded["ef"], "Twice OE", is_property=True, calculation="OE * 2",
+        decimal_places=2,
+    )
+    assert made["decimal_places"] == 2
+    batch_type = mcp_server.get_event_frame_template(seeded["ef"])
+    assert batch_type["calculated_properties"][0]["decimal_places"] == 2
+    both = mcp_server.update_event_frame_attribute_template(
+        made["id"], decimal_places=1, clear_decimal_places=True
+    )
+    assert both == {
+        "error": "give decimal_places or clear_decimal_places, not both"
+    }
+    changed = mcp_server.update_event_frame_attribute_template(
+        made["id"], decimal_places=1
+    )
+    assert changed["decimal_places"] == 1
+    kept = mcp_server.update_event_frame_attribute_template(
+        made["id"], description="for the brewers"
+    )
+    assert kept["decimal_places"] == 1
+    cleared = mcp_server.update_event_frame_attribute_template(
+        made["id"], clear_decimal_places=True
+    )
+    assert cleared["decimal_places"] is None
+
+
+def test_decimal_places_are_refused_on_a_hand_entered_one(seeded):
+    refused = mcp_server.create_event_frame_attribute_template(
+        seeded["ef"], "Gravity", measurement_unit_id=seeded["unit"],
+        decimal_places=1,
+    )
+    assert refused == {
+        "error": "Gravity isn't calculated, so it shows as entered; only a "
+        "calculated value takes decimal places"
+    }

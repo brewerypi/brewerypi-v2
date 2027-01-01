@@ -93,11 +93,17 @@ def _batch(session: Session, frame: EventFrame) -> dict:
     batch_type = session.get(EventFrameTemplate, frame.event_frame_template_id)
     until = frame.ended_at or datetime.now(timezone.utc).replace(tzinfo=None)
     row = event_frame_dict(session, frame)
+    places = services.property_decimal_places(
+        session, frame.event_frame_template_id
+    )
     return {
         **row,
         "type_name": batch_type.name if batch_type is not None else "Batch",
         "elapsed": elapsed(frame.started_at, until),
-        "labels": [property_text(v) for v in row["properties"].values()],
+        "labels": [
+            property_text(value, places.get(name))
+            for name, value in row["properties"].items()
+        ],
     }
 
 

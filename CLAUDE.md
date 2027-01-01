@@ -257,7 +257,13 @@ delete guards.
   goes). A NEW path that writes readings, properties or windows must call
   it. Web: no box or Edit/Delete for a calculated value, a *Calculated
   from ...* note instead; forms use `property_templates(entered_only=
-  True)`. Read *Calculated measurements* in `docs/design-decisions.md`.
+  True)`. DISPLAY: `decimal_places` (0-6, calculated only, DB CHECK) is
+  how many places it is shown to; the full value is always stored. The
+  web rounds half up in `web/measurements.number` (`value_text` looks it
+  up with `services.decimal_places_for_tag`; lists of properties use
+  `property_decimal_places`); blank = as stored. MCP returns full values
+  plus `decimal_places`. Read *Calculated measurements* in
+  `docs/design-decisions.md`.
 - `EventFrame`: one batch window on an element (`element_id`,
   `event_frame_template_id`, self-FK `parent_id`, `name`, `started_at`,
   nullable `ended_at` = open). Half-open `[started_at, ended_at)`; CHECK

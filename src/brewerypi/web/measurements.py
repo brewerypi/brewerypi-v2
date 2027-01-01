@@ -9,6 +9,8 @@ its breadcrumb runs through the equipment or the area it sits in.
 
 from __future__ import annotations
 
+from decimal import ROUND_HALF_UP, Decimal
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -31,9 +33,27 @@ from brewerypi.timezones import from_utc, zone_for_tag
 from brewerypi.web.navigation import HOME, trail
 from brewerypi.web.rendering import local_time
 
+#: ``value_text``'s default: look the tag's decimal places up.
+LOOK_UP = object()
 
-def number(value: float) -> str:
-    """A stored number as typed: 18.5 stays 18.5, and 64.0 shows as 64."""
+
+def number(value: float, places: int | None = None) -> str:
+    """A stored number as people read it.
+
+    With ``places`` it is shown to that many, trailing zeros included
+    (83.1 at 2 places is 83.10), rounding half up from the number as
+    written, the way a person would: 2.5 at 0 places is 3 and 83.05 at 1 is
+    83.1 (formatting the float itself would give 2 and 83.0). Without, it
+    shows as typed: 18.5 stays 18.5, and 64.0 shows as 64.
+    """
+    if places is not None:
+        rounded = Decimal(repr(value)).quantize(
+            Decimal(1).scaleb(-places), rounding=ROUND_HALF_UP
+        )
+        text = f"{rounded:f}"
+        if rounded.is_zero():
+            text = text.lstrip("-")  # -0.001 at 2 places is 0.00
+        return text
     if value.is_integer() and abs(value) < 1e15:
         return str(int(value))
     return repr(value)
@@ -52,9 +72,23 @@ def raw_value(session: Session, tv: TagValue) -> str:
     return number(tv.value)
 
 
-def value_text(session: Session, tag: Tag, tv: TagValue) -> str:
-    """A reading's value as people read it, with its unit."""
-    text = raw_value(session, tv)
+def value_text(
+    session: Session,
+    tag: Tag,
+    tv: TagValue,
+    places: int | None | object = LOOK_UP,
+) -> str:
+    """A reading's value as people read it, with its unit.
+
+    ``places`` is the tag's decimal places when the caller already knows
+    them (a page of readings looks them up once).
+    """
+    if tv.lookup_value_id is not None:
+        text = raw_value(session, tv)
+    else:
+        if places is LOOK_UP:
+            places = services.decimal_places_for_tag(session, tag.id)
+        text = number(tv.value, places)
     unit = unit_of(tag)
     if tv.lookup_value_id is None and unit:
         return f"{text} {unit}"
@@ -123,7 +157,8 @@ def measurement(session: Session, tag: Tag, name: str) -> dict:
         "options": options_of(session, tag),
         "latest": (
             {
-                "value": value_text(session, tag, latest[0]),
+                # equipment and standalone tags are never calculated
+                "value": value_text(session, tag, latest[0], None),
                 "at": local_time(from_utc(latest[0].observed_at, zone)),
             }
             if latest
@@ -207,7 +242,9 @@ def batch_measurements(session: Session, frame: EventFrame) -> list[dict]:
                 if not found:
                     return None
                 return {
-                    "value": value_text(session, tag, found[0]),
+                    "value": value_text(
+                        session, tag, found[0], template.decimal_places
+                    ),
                     "at": local_time(from_utc(found[0].observed_at, zone)),
                 }
 
@@ -226,10 +263,10 @@ def batch_measurements(session: Session, frame: EventFrame) -> list[dict]:
     return out
 
 
-def property_text(value: object) -> str:
+def property_text(value: object, places: int | None = None) -> str:
     """A property's value as a page shows it."""
     if isinstance(value, float):
-        return number(value)
+        return number(value, places)
     return str(value)
 
 
@@ -242,7 +279,7 @@ def batch_properties(session: Session, frame: EventFrame) -> list[dict]:
             "required": template.is_required,
             "calculated": services.calculated_from(session, template),
             "text": (
-                property_text(held[template.name])
+                property_text(held[template.name], template.decimal_places)
                 if template.name in held
                 else None
             ),

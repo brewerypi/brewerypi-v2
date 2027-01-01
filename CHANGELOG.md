@@ -7,6 +7,15 @@ All notable changes to this project are documented here. The format is based on
 ## [Unreleased]
 
 ### Added
+- Decimal places for calculated values: a calculated measurement or
+  property takes `decimal_places` (0-6), how many places the web shows its
+  values to, so ADF reads 83.1 % instead of 83.05084745762711 %. Set it on
+  `create_event_frame_attribute_template`, and change it or clear it
+  (`clear_decimal_places`) on `update_event_frame_attribute_template` at
+  any time. The full value is always stored; only the display rounds, half
+  up. Left blank, a value shows as stored. MCP returns full values with
+  `decimal_places` beside them. Hand-entered values show as typed and take
+  none. **Requires `alembic upgrade head`.**
 - A batch type can require its source, its destination or both
   (`create_`/`update_event_frame_template`'s new `source_required` and
   `destination_required`). A batch then can't start without its source, or

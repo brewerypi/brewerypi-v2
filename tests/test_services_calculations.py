@@ -21,7 +21,10 @@ from brewerypi.services import (
     create_event_frame_attribute_template,
     create_event_frame_template,
     create_measurement_unit,
+    decimal_places_for_tag,
     list_event_frame_attributes,
+    property_decimal_places,
+    update_event_frame_attribute_template,
 )
 from brewerypi.services.calculations import (
     check_property_not_calculated,
@@ -287,3 +290,104 @@ def test_a_calculated_property_is_hands_off_too(world):
         check_property_not_calculated(session, extract)
     assert "Extract is calculated from Batch size and OE" in \
         str(refused.value)
+
+
+# -- decimal places -----------------------------------------------------------
+
+def _tag_of(session, ids, template):
+    return next(
+        w.tag_id
+        for w in list_event_frame_attributes(session, element_id=ids["fv1"])
+        if w.event_frame_attribute_template_id == template.id
+    )
+
+
+def test_decimal_places_are_unset_unless_given(world):
+    session, ids = world
+    template = adf(session, ids)
+    assert template.decimal_places is None
+    assert decimal_places_for_tag(session, _tag_of(session, ids, template)) \
+        is None
+
+
+def test_a_calculated_measurement_takes_decimal_places(world):
+    session, ids = world
+    template = adf(session, ids, decimal_places=1)
+    assert decimal_places_for_tag(
+        session, _tag_of(session, ids, template)
+    ) == 1
+
+
+def test_a_hand_entered_tag_has_no_decimal_places(world):
+    session, ids = world
+    adf(session, ids, decimal_places=1)
+    gravity = next(
+        w.tag_id
+        for w in list_event_frame_attributes(session, element_id=ids["fv1"])
+        if w.event_frame_attribute_template_id == ids["Gravity"]
+    )
+    assert decimal_places_for_tag(session, gravity) is None
+
+
+def test_decimal_places_are_changed_and_cleared(world):
+    session, ids = world
+    template = adf(session, ids, decimal_places=1)
+    update_event_frame_attribute_template(
+        session, template.id, decimal_places=3
+    )
+    assert template.decimal_places == 3
+    update_event_frame_attribute_template(session, template.id, name="ADF")
+    assert template.decimal_places == 3  # left alone when not given
+    update_event_frame_attribute_template(
+        session, template.id, decimal_places=None
+    )
+    assert template.decimal_places is None
+
+
+@pytest.mark.parametrize("places", [-1, 7, 1.5, True, "2"])
+def test_decimal_places_are_a_whole_number_from_0_to_6(world, places):
+    session, ids = world
+    with pytest.raises(ValidationError) as refused:
+        adf(session, ids, decimal_places=places)
+    assert str(refused.value) == \
+        "decimal places must be a whole number from 0 to 6"
+
+
+def test_0_and_6_decimal_places_are_allowed(world):
+    session, ids = world
+    template = adf(session, ids, decimal_places=0)
+    update_event_frame_attribute_template(
+        session, template.id, decimal_places=6
+    )
+    assert template.decimal_places == 6
+
+
+def test_a_hand_entered_attribute_takes_no_decimal_places(world):
+    session, ids = world
+    with pytest.raises(ValidationError) as refused:
+        create_event_frame_attribute_template(
+            session, ids["fermentation"], "Volume",
+            measurement_unit_id=ids["units"]["%"], decimal_places=1,
+        )
+    assert str(refused.value) == (
+        "Volume isn't calculated, so it shows as entered; only a calculated "
+        "value takes decimal places"
+    )
+    with pytest.raises(ValidationError):
+        update_event_frame_attribute_template(
+            session, ids["Gravity"], decimal_places=1
+        )
+
+
+def test_property_decimal_places_names_only_those_set(world):
+    session, ids = world
+    create_event_frame_attribute_template(
+        session, ids["fermentation"], "Extract", is_property=True,
+        calculation="Batch_size * OE", decimal_places=1,
+    )
+    create_event_frame_attribute_template(
+        session, ids["fermentation"], "Twice OE", is_property=True,
+        calculation="OE * 2",
+    )
+    assert property_decimal_places(session, ids["fermentation"]) == \
+        {"Extract": 1}
