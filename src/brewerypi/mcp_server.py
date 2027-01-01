@@ -66,6 +66,7 @@ from brewerypi.models import (
     Lookup,
     LookupValue,
     MeasurementUnit,
+    MeasurementView,
     Membership,
     Site,
     Tag,
@@ -85,6 +86,7 @@ from brewerypi.serializers import (
     event_frame_template_dict,
     lookup_dict,
     lookup_value_dict,
+    measurement_view_dict,
     membership_dict,
     reading_authors,
     reading_dict,
@@ -126,6 +128,9 @@ WHAT THE PIECES ARE CALLED
 - lookup = a list of text options (e.g. an "FV Status" list). Its lookup
   values are the options on that list.
 - measurement unit = unit of measurement.
+- measurement view = a named choice of a batch type's measurements, such as
+  "Daily checks" on a fermentation. Asked for one by name, read its list
+  (`list_measurement_views`) and report those measurements.
 
 THE THREE SHAPES OF DATA (the distinction that actually matters)
 - A tag on its own holds continuous data.
@@ -233,6 +238,9 @@ A SENSIBLE SETUP ORDER
    or finish without its destination. Before turning one on, check staff
    already record the batches it would need, and keep a source batch open
    until the beer has left it: otherwise they are stopped mid-shift.
+   When a batch type has many measurements, a view
+   (``create_measurement_view``) gives staff a short list by name, such as
+   the daily checks; make the one they use most the default.
 7. Create the elements themselves -- FV01 through FV12 -- giving each a tag
    area. Tags and wiring are created automatically at this point, so define
    the templates before the equipment.
@@ -1375,6 +1383,26 @@ def get_event_frame_attribute(event_frame_attribute_id: int) -> dict:
         except ServiceError as exc:
             return {"error": str(exc)}
         return event_frame_attribute_dict(session, a)
+
+
+@mcp.tool
+@_guard()
+def list_measurement_views(
+    event_frame_template_id: int | None = None,
+) -> list[dict]:
+    """List measurement views, optionally one batch type's.
+
+    A view is a named choice of a batch type's measurements, such as "Daily
+    checks" on a fermentation, that staff use to narrow a batch's page.
+    ``measurements`` are the ones it shows. ``is_default`` marks the one a
+    batch opens on; with none, it opens on "All", which shows everything,
+    is always offered and is not listed here.
+    """
+    with _Session() as session:
+        rows = services.list_measurement_views(
+            session, event_frame_template_id
+        )
+        return [measurement_view_dict(v) for v in _visible(session, rows)]
 
 
 @_guard()
@@ -3099,6 +3127,102 @@ def unwire_event_frame_attribute(
             return {"error": str(exc)}
 
 
+@_guard(
+    event_frame_template_id=(EventFrameTemplate, CONFIGURE),
+    measurement_ids=(EventFrameAttributeTemplate, READ),
+)
+def create_measurement_view(
+    event_frame_template_id: int,
+    name: str,
+    measurement_ids: list[int],
+    is_default: bool = False,
+) -> dict:
+    """Create a measurement view on a batch type (admin, write).
+
+    A view narrows a batch's page to some of its measurements, by name, for
+    everyone at the site. ``measurement_ids`` are ids from
+    ``list_event_frame_attribute_templates``, all of this batch type's own
+    (not its steps') and none of them a property. ``is_default`` makes
+    batches open on it and takes the default from any other view of the
+    batch type. The name "All" is taken: it always shows everything.
+    """
+    with _Session() as session:
+        try:
+            view = services.create_measurement_view(
+                session,
+                event_frame_template_id,
+                name,
+                measurement_ids,
+                is_default,
+            )
+            result = measurement_view_dict(view)
+            session.commit()
+            return result
+        except ServiceError as exc:
+            session.rollback()
+            return {"error": str(exc)}
+
+
+@_guard(
+    view_id=(MeasurementView, CONFIGURE),
+    measurement_ids=(EventFrameAttributeTemplate, READ),
+)
+def update_measurement_view(
+    view_id: int,
+    name: str | None = None,
+    measurement_ids: list[int] | None = None,
+    is_default: bool | None = None,
+) -> dict:
+    """Update a measurement view; only provided fields change (admin).
+
+    ``measurement_ids`` replaces the whole list, so include the ones to
+    keep. ``is_default=false`` on the default view leaves the batch type
+    opening on "All".
+    """
+    with _Session() as session:
+        try:
+            view = services.update_measurement_view(
+                session, view_id, name, measurement_ids, is_default
+            )
+            result = measurement_view_dict(view)
+            session.commit()
+            return result
+        except ServiceError as exc:
+            session.rollback()
+            return {"error": str(exc)}
+
+
+@_guard(view_id=(MeasurementView, CONFIGURE))
+def delete_measurement_view(view_id: int, confirm: bool = False) -> dict:
+    """Delete a measurement view (admin, destructive).
+
+    Without ``confirm=true`` this only previews. Measurements and readings
+    are kept. Deleting the default leaves the batch type opening on "All".
+    """
+    with _Session() as session:
+        try:
+            view = services.get_measurement_view(session, view_id)
+        except ServiceError as exc:
+            return {"error": str(exc)}
+        if not confirm:
+            return {
+                "confirm_required": True,
+                "measurement_view": measurement_view_dict(view),
+                "message": (
+                    f"Would delete measurement view {view_id} ({view.name}); "
+                    "its measurements and readings are kept. Call again "
+                    "with confirm=true."
+                ),
+            }
+        try:
+            services.delete_measurement_view(session, view_id)
+            session.commit()
+            return {"deleted": view_id}
+        except ServiceError as exc:
+            session.rollback()
+            return {"error": str(exc)}
+
+
 def _existing_lists(
     scope: str, enterprise_id: int | None
 ) -> list[tuple[str, str]] | None:
@@ -3587,6 +3711,9 @@ def _register_config_tools(server: FastMCP) -> None:
         delete_event_frame_attribute_template,
         wire_event_frame_attribute,
         unwire_event_frame_attribute,
+        create_measurement_view,
+        update_measurement_view,
+        delete_measurement_view,
         list_users,
         get_user,
         create_user,

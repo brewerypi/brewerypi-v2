@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% from "_forms.html" import notices, save %}
+{% block title %}{{ heading }}{% endblock %}
+{% block content %}
+<h1>{{ heading }}</h1>
+{{ notices(error, []) }}
+<form method="post" action="{{ action_url }}" class="fields">
+  <label class="field" for="name">View name
+    <input id="name" name="name" value="{{ name }}" maxlength="45" required autocomplete="off">
+  </label>
+  <fieldset class="checks">
+    <legend>Measurements</legend>
+    {% for m in measurements %}
+    <label class="check"><input type="checkbox" name="{{ m.field }}" value="1"{% if m.on %} checked{% endif %}> {{ m.name }}</label>
+    {% endfor %}
+  </fieldset>
+  <fieldset class="checks">
+    <legend>Default</legend>
+    <label class="check"><input type="checkbox" name="is_default" value="1"{% if is_default %} checked{% endif %}> Open {{ batch_type.name }} batches on this view</label>
+    <p class="muted">{% if replaces %}This replaces “{{ replaces }}” as the default.{% else %}Without a default view, they open on All.{% endif %}</p>
+  </fieldset>
+  {{ save("Save view", token, [], "", cancel_url) }}
+</form>
+{% endblock %}

@@ -7,6 +7,16 @@ All notable changes to this project are documented here. The format is based on
 ## [Unreleased]
 
 ### Added
+- Measurement views: an administrator names a choice of a batch type's
+  measurements, such as "Daily checks" on a Fermentation, and a batch's
+  page can be switched between "All" and its type's views. One view per
+  batch type can be the default that batches open on; with none, they open
+  on "All", which is always there. Switching keeps anything typed but not
+  saved. Administrators set views up on the site's Measurement views page,
+  or over MCP with `create_`/`update_`/`delete_measurement_view`; operators
+  can list them with `list_measurement_views`. A view covers a batch type's
+  own measurements, not its steps' or its properties. **Requires
+  `alembic upgrade head`.**
 - Decimal places for calculated values: a calculated measurement or
   property takes `decimal_places` (0-6), how many places the web shows its
   values to, so ADF reads 83.1 % instead of 83.05084745762711 %. Set it on

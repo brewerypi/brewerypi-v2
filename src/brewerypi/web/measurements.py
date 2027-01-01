@@ -226,6 +226,7 @@ def batch_measurements(session: Session, frame: EventFrame) -> list[dict]:
             continue  # what the batch is, shown with the batch itself
         tag_id = wired.get(template.id)
         row = {
+            "id": template.id,
             "name": template.name,
             "tag_id": tag_id,
             "count": 0,

@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}Measurement views · {{ site.name }}{% endblock %}
+{% block content %}
+<div>
+  <h1>Measurement views</h1>
+  <p class="muted">A view shows some of a batch type's measurements under a name, such as “Daily checks”. Everyone at {{ site.name }} can use it. Batches open on the default.</p>
+</div>
+{% for type in types %}
+<section class="section" id="type-{{ type.id }}">
+  <h2>{{ type.name }} <span class="meta">{{ type.kind }}</span></h2>
+  <div class="reading">
+    <span class="batch-head">
+      <span class="batch-name">All</span>
+      {% if type.all_is_default %}<span class="pill">Default</span>{% endif %}
+      <span class="meta">Every measurement. Always there.</span>
+    </span>
+  </div>
+  {% for view in type.views %}
+  <div class="reading">
+    <span class="batch-head">
+      <span class="batch-name">{{ view.name }}</span>
+      {% if view.is_default %}<span class="pill">Default</span>{% endif %}
+      <span class="meta">{{ view.measurements | join(", ") or "No measurements left in it." }}</span>
+    </span>
+    <span class="chips">
+      <a class="btn quiet" href="/views/{{ view.id }}/edit">Edit</a>
+      <a class="btn quiet" href="/views/{{ view.id }}/delete">Delete</a>
+    </span>
+  </div>
+  {% endfor %}
+  <div class="actions"><a class="btn quiet" href="/batch-types/{{ type.id }}/views/new">New {{ type.name }} view</a></div>
+</section>
+{% else %}
+<div class="empty">No batch type at {{ site.name }} has measurements yet.</div>
+{% endfor %}
+{% endblock %}

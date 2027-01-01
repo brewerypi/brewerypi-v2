@@ -25,6 +25,8 @@ from brewerypi.models import (
     Lookup,
     LookupValue,
     MeasurementUnit,
+    MeasurementView,
+    MeasurementViewItem,
     Membership,
     MembershipSite,
     Site,
@@ -785,3 +787,50 @@ def test_a_flow_rule_needs_a_known_end():
         )
         with pytest.raises(IntegrityError):
             session.flush()
+
+
+def _viewed_world(session):
+    """A site whose Fermentation has a default view of its Gravity."""
+    site = Site(
+        abbreviation="S", name="Site", timezone="UTC",
+        enterprise=Enterprise(abbreviation="E", name="Ent"),
+    )
+    kind = ElementTemplate(name="Fermenter", site=site)
+    ferm = EventFrameTemplate(name="Fermentation", element_template=kind)
+    gravity = EventFrameAttributeTemplate(
+        name="Gravity", event_frame_template=ferm
+    )
+    view = MeasurementView(
+        name="Daily checks", is_default=True, event_frame_template=ferm,
+        items=[MeasurementViewItem(event_frame_attribute_template=gravity)],
+    )
+    session.add_all([site, view])
+    session.commit()
+    return site, ferm
+
+
+def test_a_batch_type_has_one_default_view():
+    engine = make_engine()
+    with Session(engine) as session:
+        _, ferm = _viewed_world(session)
+        # any number that aren't the default
+        for name in ("Lab", "Cooling"):
+            ferm.measurement_views.append(MeasurementView(name=name))
+        session.commit()
+        ferm.measurement_views.append(
+            MeasurementView(name="Second", is_default=True)
+        )
+        with pytest.raises(IntegrityError):
+            session.flush()
+
+
+def test_deleting_a_site_takes_its_views_with_foreign_keys_on():
+    engine = make_engine()
+    with Session(engine) as session:
+        site, _ = _viewed_world(session)
+        session.delete(site)
+        session.flush()
+        for model in (MeasurementView, MeasurementViewItem):
+            assert session.scalar(
+                select(func.count()).select_from(model)
+            ) == 0

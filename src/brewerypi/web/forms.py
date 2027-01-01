@@ -21,7 +21,7 @@ from fastapi import Request
 from sqlalchemy.orm import Session
 
 from brewerypi import access
-from brewerypi.access import OPERATE, READ
+from brewerypi.access import CONFIGURE, OPERATE, READ
 from brewerypi.identity import CurrentUser
 from brewerypi.services import NotFoundError, ValidationError
 from brewerypi.timezones import from_utc, to_utc
@@ -104,6 +104,29 @@ def operable(session: Session, user: CurrentUser, model: type, row_id: int):
         raise NotFoundError(f"no {model.__name__} with id {row_id}")
     access.check(session, user, row, OPERATE)
     return row
+
+
+def configurable(
+    session: Session, user: CurrentUser, model: type, row_id: int
+):
+    """Return a row the user may set up; out of scope is not found.
+
+    Someone who can see it but isn't an administrator there is told so.
+    """
+    row = session.get(model, row_id)
+    if row is None:
+        raise NotFoundError(f"no {model.__name__} with id {row_id}")
+    access.check(session, user, row, CONFIGURE)
+    return row
+
+
+def time_typed(value: str, exact: str, zone: str) -> bool:
+    """Whether a time box was changed from the moment it was filled with."""
+    try:
+        moment = to_utc(exact.strip(), zone)
+    except ValidationError:
+        return bool(value.strip())
+    return box_changed(value, moment, zone)
 
 
 def parse_id(value: str) -> int | None:
