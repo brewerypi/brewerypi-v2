@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "_batches.html" import batch_card, batch_list %}
 {% from "_forms.html" import notices, property_row %}
-{% from "_measurements.html" import batch_rows %}
+{% from "_measurements.html" import batch_rows, view_row %}
 {% block title %}{{ label }}{% endblock %}
 {% block content %}
 <div>
@@ -53,7 +53,9 @@
 {% if own %}
 <section class="section" id="measurements">
   <h2>Measurements</h2>
-  {% for g in own %}{{ batch_rows(g, entry) }}{% endfor %}
+  {{ view_row(view_buttons, entry, batch.id) }}
+  {% for g in own %}{{ batch_rows(g, entry) }}{% if not g.measurements %}<div class="empty">This view has no measurements left in it. Choose another.</div>{% endif %}{% endfor %}
+  {% if manage_views %}<p><a href="{{ manage_views }}">Manage views</a></p>{% endif %}
 </section>
 {% endif %}
 {% endmacro %}
@@ -111,6 +113,7 @@
   <button type="submit" hidden aria-hidden="true" tabindex="-1"{% if not has_boxes and not has_property_boxes %} disabled{% endif %}></button>
   {{ notices(entry.error, entry.warnings) }}
   <input type="hidden" name="token" value="{{ entry.token }}">
+  <input type="hidden" name="view" value="{{ view }}">
   {% if entry.warnings %}
   <input type="hidden" name="accepted" value="{{ entry.accepted }}">
   {% if entry.action %}<div class="actions"><button class="btn" id="step-anyway" type="submit" formaction="/batches/{{ batch.id }}/steps" name="action" value="{{ entry.action }}">{{ entry.label }} anyway</button></div>{% endif %}
@@ -132,6 +135,7 @@
 <form method="post" action="/batches/{{ batch.id }}/{{ "readings" if batch.open else "properties" }}" class="fields" id="properties-form">
   {{ notices(form.error, form.warnings) }}
   <input type="hidden" name="token" value="{{ form.token }}">
+  <input type="hidden" name="view" value="{{ view }}">
   {{ properties_section() }}
 </form>
 {% else %}

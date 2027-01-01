@@ -466,6 +466,29 @@ BH1 > Brew 88), however it was reached, and its equipment is linked beside
 its type instead. The equipment page keeps its Start buttons, so a step
 can still be started from there.
 
+**Measurement views narrow a batch's list.** A view is a batch type's named
+choice of its own measurements ("Daily checks"). The user's decisions:
+
+- **Shared, with a shared default.** Everyone at the site sees the same
+  views, and at most one per batch type is the default (a partial unique
+  index enforces it). Personal views and personal defaults were considered
+  and turned down.
+- **"All" always exists and is never stored.** It is what a page shows
+  without a view, so it can't be deleted or miss a new measurement. No view
+  can take its name.
+- **Only administrators make them**, in the web app as well as over MCP.
+  These are the web app's only configuration pages; they check `CONFIGURE`
+  (`forms.configurable`), where every other page needs reading or operating.
+- **Own measurements only.** A brew's measurements sit on its steps, so a
+  brew has nothing to put in a view: its page always shows its steps whole.
+  Properties always show too.
+
+The chosen view is in the page's address (`?view=`) and in its form, so a
+save comes back to it; an unknown one, such as a view deleted since, falls
+back to the default. On a running batch the view buttons post the form, so
+switching keeps what was typed, and a box with something in it stays visible
+whatever the view: nothing is saved or refused out of sight.
+
 **The site page groups by area.** Running batches and equipment are both
 grouped by where they are, which is how people walk the building; batch type
 is still a filter. An element's only link to an area is where its readings

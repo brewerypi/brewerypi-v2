@@ -51,6 +51,7 @@ from brewerypi.models import (
     Lookup,
     LookupValue,
     MeasurementUnit,
+    MeasurementView,
     Membership,
     Site,
     Tag,
@@ -132,7 +133,7 @@ def locate(session: Session, row: object) -> Place | None:
         row, (Element, ElementAttributeTemplate, EventFrameTemplate)
     ):
         parent = session.get(ElementTemplate, row.element_template_id)
-    elif isinstance(row, EventFrameAttributeTemplate):
+    elif isinstance(row, (EventFrameAttributeTemplate, MeasurementView)):
         parent = session.get(EventFrameTemplate, row.event_frame_template_id)
     elif isinstance(row, (ElementAttribute, EventFrame, EventFrameAttribute)):
         parent = session.get(Element, row.element_id)

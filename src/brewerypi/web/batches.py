@@ -60,7 +60,14 @@ from brewerypi.web.forms import (
     operable,
     readable,
     spend_token,
+    time_typed,
     unaccepted,
+)
+from brewerypi.web.measurement_views import (
+    batch_url,
+    may_configure,
+    narrowed,
+    view_choice,
 )
 from brewerypi.web.measurements import (
     areas_with_measurements,
@@ -438,6 +445,7 @@ def create_router(session_factory: Callable[[], Session]) -> APIRouter:
                     _top_level_equipment(session, user, site), "id", area_of
                 ),
                 areas=areas_with_measurements(session, user, site),
+                may_configure=may_configure(session, user, site),
                 finished_count=sum(finished_counts.values()),
             )
 
@@ -539,18 +547,64 @@ def create_router(session_factory: Callable[[], Session]) -> APIRouter:
                 None,
                 None,
                 again,
-                f"/equipment/{element_id}",
+                lambda done, section: (
+                    f"/equipment/{element_id}?done={done}#{section}"
+                ),
             )
 
     @router.get("/batches/{batch_id}")
     def batch_page(
         request: Request,
         batch_id: int,
+        view: str = Query(""),
         user: CurrentUser = Depends(signed_in_user),
     ):
         with session_factory() as session:
             frame = readable(session, user, EventFrame, batch_id)
-            return _batch_view(request, session, user, frame)
+            return _batch_view(request, session, user, frame, view=view)
+
+    @router.post("/batches/{batch_id}/view")
+    def switch_view(
+        request: Request,
+        batch_id: int,
+        fields: dict = Depends(form_fields),
+        user: CurrentUser = Depends(signed_in_user),
+    ):
+        """Change a running batch's view without losing what was typed.
+
+        Saves nothing, so it takes no pass. With nothing typed, it is the
+        page's own address, which reloads and goes Back like any other.
+        """
+        with session_factory() as session:
+            frame = operable(session, user, EventFrame, batch_id)
+            view = fields.get("show", "")
+            plain = RedirectResponse(
+                batch_url(batch_id, view, section="measurements"),
+                status_code=303,
+            )
+            if frame.ended_at is not None:
+                return plain
+            tags, _ = entry_tags(
+                session, measurement_groups(session, user, frame)
+            )
+            changed = changed_properties(session, frame, fields)
+            if not (
+                changed
+                or any(v.strip() for v in typed_values(fields, tags).values())
+                or time_typed(
+                    fields.get("observed_at", ""),
+                    fields.get("observed_at_exact", ""),
+                    zone_for_frame(session, frame),
+                )
+            ):
+                return plain
+            element = session.get(Element, frame.element_id)
+            entry = _typed_entry(
+                request, session, element, tags, fields, changed
+            )
+            return _batch_view(
+                request, session, user, frame, entry=entry(), view=view
+            )
 
     @router.post("/batches/{batch_id}/readings")
     def record_batch_readings(
@@ -571,6 +625,7 @@ def create_router(session_factory: Callable[[], Session]) -> APIRouter:
             )
             element = session.get(Element, frame.element_id)
             changed = changed_properties(session, frame, fields)
+            view = fields.get("view", "")
 
             def again(status_code: int = 200, **notice):
                 entry = _typed_entry(
@@ -583,6 +638,7 @@ def create_router(session_factory: Callable[[], Session]) -> APIRouter:
                     frame,
                     entry=entry(**notice),
                     status_code=status_code,
+                    view=view,
                 )
 
             return _record(
@@ -594,7 +650,7 @@ def create_router(session_factory: Callable[[], Session]) -> APIRouter:
                 frames,
                 frame,
                 again,
-                f"/batches/{batch_id}",
+                lambda done, section: batch_url(batch_id, view, done, section),
                 changed,
             )
 
@@ -610,6 +666,7 @@ def create_router(session_factory: Callable[[], Session]) -> APIRouter:
             frame = operable(session, user, EventFrame, batch_id)
             element = session.get(Element, frame.element_id)
             changed = changed_properties(session, frame, fields)
+            view = fields.get("view", "")
 
             def again(status_code: int = 200, **notice):
                 entry = _typed_entry(
@@ -622,6 +679,7 @@ def create_router(session_factory: Callable[[], Session]) -> APIRouter:
                     frame,
                     entry=entry(**notice),
                     status_code=status_code,
+                    view=view,
                 )
 
             if not spend_token(request, fields.get("token", "")):
@@ -634,7 +692,7 @@ def create_router(session_factory: Callable[[], Session]) -> APIRouter:
                 return again(400, property_errors=errors)
             session.commit()
             return RedirectResponse(
-                f"/batches/{batch_id}?done=properties_saved#properties",
+                batch_url(batch_id, view, "properties_saved", "properties"),
                 status_code=303,
             )
 
@@ -660,6 +718,7 @@ def create_router(session_factory: Callable[[], Session]) -> APIRouter:
             )
             element = session.get(Element, frame.element_id)
             changed = changed_properties(session, frame, fields)
+            view = fields.get("view", "")
 
             def again(status_code: int = 200, **notice):
                 entry = _typed_entry(
@@ -672,6 +731,7 @@ def create_router(session_factory: Callable[[], Session]) -> APIRouter:
                     frame,
                     entry=entry(action=action, label=label, **notice),
                     status_code=status_code,
+                    view=view,
                 )
 
             if not spend_token(request, fields.get("token", "")):
@@ -723,7 +783,7 @@ def create_router(session_factory: Callable[[], Session]) -> APIRouter:
             elif recorded:
                 notice += "_recorded"
             return RedirectResponse(
-                f"/batches/{batch_id}?done={notice}#steps",
+                batch_url(batch_id, view, notice, "steps"),
                 status_code=303,
             )
 
@@ -747,7 +807,8 @@ def _record(
     ``frames`` names the batch each tag's reading is for, ``own`` the
     page's batch (see ``entry.record_entries``). ``changed`` is the
     properties of ``own`` the form changed: they save with the readings,
-    all or nothing, and need no reading or time beside them.
+    all or nothing, and need no reading or time beside them. ``done_url``
+    gives the page to go to from what was done and the section to show.
     """
     if not spend_token(request, fields.get("token", "")):
         return again(409, error=OUT_OF_DATE)
@@ -767,12 +828,12 @@ def _record(
         return again(warnings=warnings)
     session.commit()
     if not changed:
-        done = "readings_recorded#measurements"
+        done = ("readings_recorded", "measurements")
     elif recorded:
-        done = "properties_recorded#properties"
+        done = ("properties_recorded", "properties")
     else:
-        done = "properties_saved#properties"
-    return RedirectResponse(f"{done_url}?done={done}", status_code=303)
+        done = ("properties_saved", "properties")
+    return RedirectResponse(done_url(*done), status_code=303)
 
 
 def _typed_entry(request, session, element, tags, fields, changed=None):
@@ -849,6 +910,15 @@ def _equipment_view(
     )
 
 
+def _has_boxes(groups: list[dict]) -> bool:
+    """Whether any of these measurements is entered by hand."""
+    return any(
+        m["tag_id"] is not None and not m["calculated"]
+        for g in groups
+        for m in g["measurements"]
+    )
+
+
 def _batch_view(
     request: Request,
     session: Session,
@@ -856,6 +926,7 @@ def _batch_view(
     frame: EventFrame,
     entry: dict | None = None,
     status_code: int = 200,
+    view: str = "",
 ):
     """A batch's page, with its one form as given.
 
@@ -863,6 +934,10 @@ def _batch_view(
     measurements' boxes, its steps' Start and Finish buttons, and the boxes
     of each running step under it, with one time for all the readings. A
     finished batch's form holds only its properties.
+
+    ``view`` is the measurement view asked for (see ``view_choice``). It
+    narrows the batch's own measurements; its steps have their own views,
+    on their own pages, and show everything here.
     """
     element = session.get(Element, frame.element_id)
     template = session.get(ElementTemplate, element.element_template_id)
@@ -883,18 +958,21 @@ def _batch_view(
     groups = measurement_groups(session, user, frame)
     steps = step_rows(session, user, frame)
     attach_groups(session, steps, groups)
-    has_boxes = any(
-        m["tag_id"] is not None for g in groups for m in g["measurements"]
-    )
+    own = [g for g in groups if g["step_id"] is None]
+    under_steps = [g for g in groups if g["step_id"] is not None]
+    chosen, view_buttons = view_choice(session, frame, view)
     properties = property_rows(
         session, frame, entry["properties"] if entry else None
     )
     has_property_boxes = any(p["box"] is not None for p in properties)
     # Readings are entered while the batch runs; a finished one's are
     # corrected one at a time, from See all.
-    timed = frame.ended_at is None and bool(has_boxes or steps)
+    timed = frame.ended_at is None and bool(
+        steps or _has_boxes(own + under_steps)
+    )
     if entry is None and (timed or has_property_boxes):
         entry = entry_form(request, zone)
+    own = narrowed(own, chosen, entry)
     return page(
         request,
         "batch.html",
@@ -907,12 +985,19 @@ def _batch_view(
         # Reopening is one press, so a finished batch's page carries the
         # pass for it.
         token=mint_token(request) if frame.ended_at is not None else "",
-        own=[g for g in groups if g["step_id"] is None],
+        own=own,
+        view=view,
+        view_buttons=view_buttons if own else [],
+        manage_views=(
+            f"/sites/{site.id}/views#type-{frame.event_frame_template_id}"
+            if own and may_configure(session, user, site)
+            else None
+        ),
         # ``form`` is the page's form; ``entry`` the same one while the
         # batch takes readings, so nothing else shows boxes or buttons.
         form=entry,
         entry=entry if timed else None,
-        has_boxes=has_boxes,
+        has_boxes=_has_boxes(own + under_steps),
         steps=steps,
         site=site,
         timezone=zone,

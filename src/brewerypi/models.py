@@ -26,7 +26,8 @@ measurement, which EventFrameAttribute wires, per element, to the Tag holding
 its readings; or a property (is_property), whose one value per batch is an
 EventFrameProperty -- what the batch is, such as its brand. Either kind may be
 calculated (is_calculated): its formula's names are bound to other attribute
-templates of the same batch type by CalculationInput rows.
+templates of the same batch type by CalculationInput rows. MeasurementView is
+a named choice of a batch type's measurements, listed by MeasurementViewItem.
 
 Access:  User 1——* Membership *——1 Enterprise  (role operator | admin).
   A Membership covers every site of its enterprise unless has_all_sites is
@@ -40,6 +41,7 @@ from datetime import datetime
 from sqlalchemy import (
     CheckConstraint,
     ForeignKey,
+    Index,
     String,
     UniqueConstraint,
     text,
@@ -554,6 +556,10 @@ class EventFrameTemplate(Base):
         back_populates="allowed_template",
         cascade="all",
     )
+    measurement_views: Mapped[list[MeasurementView]] = relationship(
+        back_populates="event_frame_template",
+        cascade="all, delete-orphan",
+    )
 
     def __repr__(self) -> str:
         return f"<EventFrameTemplate {self.name!r}>"
@@ -709,11 +715,93 @@ class EventFrameAttributeTemplate(Base):
         back_populates="event_frame_attribute_template",
         cascade="all, delete-orphan",
     )
+    # A deleted measurement drops out of the views that show it.
+    view_items: Mapped[list[MeasurementViewItem]] = relationship(
+        back_populates="event_frame_attribute_template",
+        cascade="all, delete-orphan",
+    )
     lookup: Mapped[Lookup | None] = relationship()
     measurement_unit: Mapped[MeasurementUnit | None] = relationship()
 
     def __repr__(self) -> str:
         return f"<EventFrameAttributeTemplate {self.name!r}>"
+
+
+class MeasurementView(Base):
+    """A named choice of a batch type's measurements ("Daily checks").
+
+    Narrows the list on a batch's page; shared by everyone at the site. At
+    most one per batch type is the default, which the partial unique index
+    enforces; with none, a batch opens on "All", which is never stored.
+    """
+
+    __tablename__ = "measurement_views"
+    __table_args__ = (
+        UniqueConstraint("event_frame_template_id", "name"),
+        Index(
+            "ix_measurement_views_one_default",
+            "event_frame_template_id",
+            unique=True,
+            sqlite_where=text("is_default"),
+            postgresql_where=text("is_default"),
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    event_frame_template_id: Mapped[int] = mapped_column(
+        ForeignKey("event_frame_templates.id"), index=True
+    )
+    name: Mapped[str] = mapped_column(String(45))
+    is_default: Mapped[bool] = mapped_column(
+        default=False, server_default=text("0")
+    )
+
+    event_frame_template: Mapped[EventFrameTemplate] = relationship(
+        back_populates="measurement_views"
+    )
+    items: Mapped[list[MeasurementViewItem]] = relationship(
+        back_populates="measurement_view",
+        cascade="all, delete-orphan",
+    )
+
+    def __repr__(self) -> str:
+        return f"<MeasurementView {self.name!r}>"
+
+
+class MeasurementViewItem(Base):
+    """One measurement a view shows.
+
+    Always a measurement of the view's own batch type, never a property
+    (service-enforced).
+    """
+
+    __tablename__ = "measurement_view_items"
+    __table_args__ = (
+        UniqueConstraint(
+            "measurement_view_id", "event_frame_attribute_template_id"
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    measurement_view_id: Mapped[int] = mapped_column(
+        ForeignKey("measurement_views.id"), index=True
+    )
+    event_frame_attribute_template_id: Mapped[int] = mapped_column(
+        ForeignKey("event_frame_attribute_templates.id"), index=True
+    )
+
+    measurement_view: Mapped[MeasurementView] = relationship(
+        back_populates="items"
+    )
+    event_frame_attribute_template: Mapped[EventFrameAttributeTemplate] = (
+        relationship(back_populates="view_items")
+    )
+
+    def __repr__(self) -> str:
+        return (
+            f"<MeasurementViewItem view_id={self.measurement_view_id!r}"
+            f" -> template_id={self.event_frame_attribute_template_id!r}>"
+        )
 
 
 class EventFrame(Base):

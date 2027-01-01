@@ -264,6 +264,13 @@ delete guards.
   `property_decimal_places`); blank = as stored. MCP returns full values
   plus `decimal_places`. Read *Calculated measurements* in
   `docs/design-decisions.md`.
+- `MeasurementView` (`measurement_views`) / `MeasurementViewItem`: a named
+  choice of one batch type's OWN measurements ("Daily checks"; never
+  properties or a step's), shared site-wide. At most one `is_default` per
+  batch type (partial unique index; the service clears the old one first).
+  "All" is never stored and its name is refused. Admins write (web and
+  MCP), operators read. Rules in `services/measurement_views.py`. Deleting
+  a measurement drops it from its views.
 - `EventFrame`: one batch window on an element (`element_id`,
   `event_frame_template_id`, self-FK `parent_id`, `name`, `started_at`,
   nullable `ended_at` = open). Half-open `[started_at, ended_at)`; CHECK
@@ -422,20 +429,21 @@ with PK `EnterpriseId` and FK `SiteId` — to `enterprises` / `id` / `enterprise
   neither, same-enterprise) and extended `delete_lookup` /
   `delete_measurement_unit` (refuse if an attribute template references them);
   admin owns its `list_`/`create`/`update`/`delete` tools.
-  Operators read elements; admins write. MCP tools: operator tier 29
+  Operators read elements; admins write. MCP tools: operator tier 30
   (the browse tree and reading tools, element reads, element-attribute reads,
-  and event-frame-template reads —
+  `list_measurement_views`, and event-frame-template reads —
   operators browse batch types to start instances, and run the whole event
   frame lifecycle: create/close/reopen/update/delete_event_frame, plus
   `update_event_frame_property`, `link_transfer` and
   `trace_batch_lineage`), admin tier
-  90 (adds the people tools -- `list`/`get`/`create`/`update`/
+  94 (adds the people tools -- `list`/`get`/`create`/`update`/
   `delete_user`, `list`/`create`/`update`/`delete_membership` --
   `create`/`update`/`delete_element`, the config tables' CRUD, the element
   attribute template tools, `wire`/`unwire_element_attribute`,
   `add_default_measurement_units`,
   `create`/`update`/`delete_event_frame_template`, the event frame
-  attribute template tools, wire/unwire_event_frame_attribute, and
+  attribute template tools, wire/unwire_event_frame_attribute,
+  `create`/`update`/`delete_measurement_view`, and
   `get_configuration_workbook`).
   `element_templates` is a config table the operator tier doesn't
   browse, so admin OWNS `list_element_templates` (reference-table pattern);
@@ -540,6 +548,16 @@ with PK `EnterpriseId` and FK `SiteId` — to `enterprises` / `id` / `enterprise
   undoes someone else's change. A finished batch's form holds only its
   properties and posts to `/batches/{id}/properties`. The start and edit
   pages share `property_fields`.
+- Web measurement views (`web/measurement_views.py`; tests
+  `tests/test_web_measurement_views.py`): `?view=` (`all`, an id, or blank
+  for the default) narrows a batch's own measurements via `view_choice` and
+  `narrowed`; steps show everything. The form carries it as `view`, and
+  redirects to a batch use `batch_url` to keep it. On a running batch the
+  buttons post to `/batches/{id}/view`, which saves nothing and keeps what
+  was typed; a typed box stays visible in any view. The setup pages
+  (`/sites/{id}/views`, `/batch-types/{id}/views/new`, `/views/{id}/edit`
+  and `/delete`) are the web's only configuration pages: admins only,
+  through `forms.configurable`.
 - Web sources and destinations: the start form and the transfer page show an
   end only when the batch type allows something there, listing only those
   types; a required source is asked for on the start form, a missing

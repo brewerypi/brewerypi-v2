@@ -25,6 +25,7 @@ from brewerypi.models import (
     Lookup,
     LookupValue,
     MeasurementUnit,
+    MeasurementView,
     Membership,
     Site,
     Tag,
@@ -194,6 +195,19 @@ def unit_dict(unit: MeasurementUnit) -> dict:
         "abbreviation": unit.abbreviation,
         "name": unit.name,
         "description": unit.description,
+    }
+
+
+def measurement_view_dict(view: MeasurementView) -> dict:
+    return {
+        "id": view.id,
+        "event_frame_template_id": view.event_frame_template_id,
+        "name": view.name,
+        "is_default": view.is_default,
+        "measurements": [
+            {"id": t.id, "name": t.name}
+            for t in services.view_measurements(view)
+        ],
     }
 
 

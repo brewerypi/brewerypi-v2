@@ -213,7 +213,7 @@ which is more verbose and would force renaming already-shipped tools.
 
 - **Instance tables split by consumer.** For tables an operator *navigates*
   during normal work but doesn't configure — `elements`, `element_attributes`,
-  `event_frame_templates` — the **reads live on the operator tier** and the
+  `event_frame_templates`, `measurement_views` — the **reads live on the operator tier** and the
   writes stay admin. The test is who consumes the data during operations: an
   operator has to walk FV01 → Temperature → readings, and to pick a batch type
   before starting one, so those `list_`/`get_` tools are decorated

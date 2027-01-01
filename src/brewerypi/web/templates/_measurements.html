@@ -64,6 +64,19 @@
 <p class="muted">Fill in any you have; blank ones are skipped.</p>
 {% endmacro %}
 
+{# The row that switches a batch's page between All and its type's views.
+   Inside the page's form they are buttons, which keep what was typed. #}
+{% macro view_row(buttons, entry, batch_id) %}
+{% if buttons %}
+<nav class="chips" aria-label="Measurement view">
+  {% for b in buttons %}
+  {% if entry %}<button class="chip{% if b.on %} on{% endif %}" type="submit" formnovalidate formaction="/batches/{{ batch_id }}/view" name="show" value="{{ b.value }}" aria-pressed="{{ "true" if b.on else "false" }}">{{ b.name }}</button>
+  {% else %}<a class="chip{% if b.on %} on{% endif %}" href="{{ b.href }}"{% if b.on %} aria-current="true"{% endif %}>{{ b.name }}</a>{% endif %}
+  {% endfor %}
+</nav>
+{% endif %}
+{% endmacro %}
+
 {# One batch's measurements, as rows: a box each when ``entry`` is the
    page's form, else a summary. ``g`` is a group from ``steps``. #}
 {% macro batch_rows(g, entry) %}

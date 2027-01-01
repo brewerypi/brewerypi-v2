@@ -40,6 +40,7 @@
 <section class="section">
   <div class="chips">
     <a class="chip" href="/sites/{{ site.id }}/finished">Finished batches <span class="pill idle">{{ finished_count }}</span></a>
+    {% if may_configure %}<a class="chip" href="/sites/{{ site.id }}/views">Measurement views</a>{% endif %}
   </div>
 </section>
 <footer>Times are in {{ timezone }}.</footer>

@@ -74,6 +74,8 @@ _NOTICES = {
     "step_finished_saved": "Step finished and changes saved.",
     "reading_updated": "Reading corrected.",
     "reading_deleted": "Reading deleted.",
+    "view_saved": "View saved.",
+    "view_deleted": "View deleted.",
 }
 
 _templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
