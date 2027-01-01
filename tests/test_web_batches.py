@@ -40,10 +40,11 @@ from brewerypi.services import (
     create_measurement_unit,
     create_membership,
     create_user,
+    update_element,
 )
 from brewerypi.web.app import create_app
 from brewerypi.web.auth import Settings, SignIn
-from brewerypi.web.batches import PAGE_SIZE, _busy
+from brewerypi.web.batches import PAGE_SIZE, _areas_of, _busy
 
 _SETTINGS = Settings(
     client_id="client_123",
@@ -263,11 +264,69 @@ def test_finished_page_lists_only_finished_batches(client, world):
     assert "Finished batches" in crumbs
 
 
-def test_site_page_groups_equipment_and_says_what_is_busy(client, world):
+def _headed(text: str, section: str) -> dict[str, str]:
+    """A site page section's groups: what is under each heading, in order."""
+    part = text.split(f"<h2>{section}</h2>")[1].split("</section>")[0]
+    groups = [g.split("</h3>") for g in part.split('<h3 class="area">')[1:]]
+    return {name: rest for name, rest in groups}
+
+
+def test_site_page_groups_batches_and_equipment_by_area(client, world):
+    factory, ids = world
+    with factory() as s:
+        cellar = create_area(s, ids["spr"], "CL", "Cellar")
+        brewhouse = create_area(s, ids["spr"], "BH", "Brewhouse")
+        update_element(s, ids["fv01"], tag_area_id=cellar.id)
+        # BH1 has no area of its own: it takes the one its insides share.
+        update_element(s, ids["mm1"], tag_area_id=brewhouse.id)
+        s.commit()
+    text = client.get(f"/sites/{ids['spr']}").text
+    running = _headed(text, "Running now")
+    # Counted as the filter counts: a step is part of its batch.
+    assert list(running) == [
+        "Brewhouse (1)", "Cellar (1)", "No area set (1)"
+    ]
+    assert "Brew 88" in running["Brewhouse (1)"]
+    assert "Mash 88" in running["Brewhouse (1)"]
+    assert "Batch 1240" in running["Cellar (1)"]
+    assert "Move 1239" in running["No area set (1)"]  # FV02 has none
+    equipment = _headed(text, "Equipment")
+    assert list(equipment) == ["Brewhouse", "Cellar", "No area set"]
+    assert "BH1" in equipment["Brewhouse"]
+    assert "FV01" in equipment["Cellar"]
+    assert "FV02" in equipment["No area set"]
+    # The type filter still works, and leaves no empty area behind.
+    only = client.get(
+        f"/sites/{ids['spr']}", params={"running": "Fermentation"}
+    ).text
+    assert list(_headed(only, "Running now")) == ["Cellar (1)"]
+    assert list(_headed(only, "Equipment")) == list(equipment)
+
+
+def test_equipment_area_falls_back_to_its_surroundings(world):
+    factory, ids = world
+    with factory() as s:
+        one = create_area(s, ids["spr"], "A1", "One")
+        two = create_area(s, ids["spr"], "A2", "Two")
+        bh1 = s.get(Element, ids["bh1"])
+        mixer_t = s.get(Element, ids["mm1"]).element_template_id
+        mm2 = create_element(s, mixer_t, "MM2", parent_id=bh1.id)
+        update_element(s, ids["mm1"], tag_area_id=one.id)
+        areas = _areas_of(s, ids["spr"])
+        assert areas[bh1.id] == "One"
+        assert areas[mm2.id] is None  # a sibling's area says nothing
+        update_element(s, mm2.id, tag_area_id=two.id)
+        assert _areas_of(s, ids["spr"])[bh1.id] is None  # they disagree
+        update_element(s, mm2.id, tag_area_id=None)
+        update_element(s, bh1.id, tag_area_id=two.id)
+        areas = _areas_of(s, ids["spr"])
+        assert areas[bh1.id] == areas[mm2.id] == "Two"
+        assert areas[ids["mm1"]] == "One"
+
+
+def test_site_page_lists_equipment_and_says_what_is_busy(client, world):
     factory, ids = world
     text = client.get(f"/sites/{ids['spr']}").text
-    assert "Fermenter" in text
-    assert "Brewhouse" in text
     assert f'href="/equipment/{ids["fv01"]}"' in text
     assert "Busy" in text
     assert "Times are in America/Chicago." in text
@@ -278,6 +337,7 @@ def test_running_batches_filter_by_type(client, world):
     url = f"/sites/{ids['spr']}"
     everything = client.get(url).text
     assert 'aria-label="Show running batch type"' in everything
+    assert "Filter by batch type" in everything
     assert 'All <span class="pill">3</span>' in everything
     assert f'href="{url}?running=Transfer+out"' in everything
     shown = client.get(url, params={"running": "Fermentation"}).text

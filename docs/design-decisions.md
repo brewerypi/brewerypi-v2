@@ -452,10 +452,27 @@ step saves neither. HTML can't nest forms, which is what forced one form,
 and one time for the page is simpler anyway. Each reading is checked
 against its own step's window, and a warning names the step.
 
+**Properties are changed on the batch's page.** They sit above the
+measurements, a box each holding the current value, on a finished batch too:
+a wrong brand is often noticed late. They are in the same form, so every
+button saves them with whatever else was typed, all or nothing. Since a
+Record readings press sends the brand box back untouched, each box also
+sends the value it was shown with, and only one that differs is written.
+Otherwise a page left open on a tablet would undo a brand corrected
+elsewhere. A property has no time, so saving one alone ignores the time box.
+
 A step's breadcrumb runs through the batch it is part of (Springfield >
 BH1 > Brew 88), however it was reached, and its equipment is linked beside
 its type instead. The equipment page keeps its Start buttons, so a step
 can still be started from there.
+
+**The site page groups by area.** Running batches and equipment are both
+grouped by where they are, which is how people walk the building; batch type
+is still a filter. An element's only link to an area is where its readings
+are stored (`tag_area_id`), which may be unset, so it falls back to its
+parent's area, then to the one area everything inside it shares (a brewhouse
+that only holds other equipment). Anything else is listed under "No area
+set". A step stays inside its batch, whatever area it runs in.
 
 **Plain forms, no HTMX.** HTMX was the plan, but a form followed by a full page
 does this job with no JavaScript dependency to keep current. It remains an easy

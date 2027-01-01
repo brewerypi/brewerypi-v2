@@ -275,6 +275,7 @@ def batch_properties(session: Session, frame: EventFrame) -> list[dict]:
     held = services.event_frame_property_values(session, frame.id)
     return [
         {
+            "id": template.id,
             "name": template.name,
             "required": template.is_required,
             "calculated": services.calculated_from(session, template),

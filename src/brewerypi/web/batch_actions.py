@@ -28,7 +28,6 @@ from brewerypi.models import (
     EventFrame,
     EventFrameAttribute,
     EventFrameTemplate,
-    LookupValue,
     Tag,
     TagValue,
 )
@@ -59,87 +58,13 @@ from brewerypi.web.forms import (
     stale_page,
     unaccepted,
 )
-from brewerypi.web.measurements import property_text, value_text
+from brewerypi.web.measurements import value_text
 from brewerypi.web.navigation import batch_trail, ending_with, trail
+from brewerypi.web.properties import property_fields, typed_properties
 from brewerypi.web.rendering import message_page, page
 
 #: How many of a site's recent batches a transfer page offers as ends.
 _TRANSFER_CHOICES = 200
-
-#: A property's form field is this followed by its attribute template's id.
-PROPERTY_PREFIX = "property_"
-
-
-def _property_fields(
-    session: Session,
-    event_frame_template_id: int,
-    typed: dict[int, str] | None = None,
-    frame: EventFrame | None = None,
-) -> list[dict]:
-    """A form's property boxes: what was typed, else held, else the default.
-
-    An option the batch holds stays offered even once it is no longer
-    selectable, or the form would quietly show it blank.
-    """
-    held = (
-        services.event_frame_property_values(session, frame.id)
-        if frame is not None
-        else {}
-    )
-    boxes = []
-    for template in services.property_templates(
-        session, event_frame_template_id, entered_only=True
-    ):
-        options = (
-            services.selectable_values(session, template.lookup_id)
-            if template.lookup_id is not None
-            else None
-        )
-        if typed is not None:
-            value = typed.get(template.id, "")
-        elif frame is not None:
-            value = (
-                property_text(held[template.name])
-                if template.name in held
-                else ""
-            )
-        else:
-            value = _start_default(session, template)
-        if options is not None and value and value not in options:
-            options = [value, *options]
-        boxes.append(
-            {
-                "id": template.id,
-                "name": template.name,
-                "required": template.is_required,
-                "options": options,
-                "value": value,
-            }
-        )
-    return boxes
-
-
-def _start_default(session: Session, template) -> str:
-    if template.default_start_lookup_value_id is not None:
-        option = session.get(
-            LookupValue, template.default_start_lookup_value_id
-        )
-        return option.name if option is not None else ""
-    if template.default_start_value is not None:
-        return property_text(template.default_start_value)
-    return ""
-
-
-def _typed_properties(
-    session: Session, event_frame_template_id: int, fields: dict[str, str]
-) -> dict[int, str]:
-    """What was typed into each property box, by attribute template id."""
-    return {
-        template.id: fields.get(f"{PROPERTY_PREFIX}{template.id}", "").strip()
-        for template in services.property_templates(
-            session, event_frame_template_id, entered_only=True
-        )
-    }
 
 
 def _conflict_warnings(session: Session, frame: EventFrame) -> list[str]:
@@ -454,7 +379,7 @@ def create_router(session_factory: Callable[[], Session]) -> APIRouter:
             required_ends=services.required_flow_ends(template),
             source_id=source_id,
             destination_id=destination_id,
-            props=_property_fields(session, template.id, typed),
+            props=property_fields(session, template.id, typed),
             **_form_extras(request, list(warnings)),
         )
 
@@ -525,7 +450,7 @@ def create_router(session_factory: Callable[[], Session]) -> APIRouter:
                 "parent_id": parent_id,
                 "source_id": source_id,
                 "destination_id": destination_id,
-                "typed": _typed_properties(session, template.id, form),
+                "typed": typed_properties(session, template.id, form),
             }
 
             def again(**notice):
@@ -770,7 +695,7 @@ def create_router(session_factory: Callable[[], Session]) -> APIRouter:
                 )
             ),
             error=error,
-            props=_property_fields(
+            props=property_fields(
                 session, frame.event_frame_template_id, typed, frame
             ),
             **_form_extras(request, list(warnings)),
@@ -800,7 +725,7 @@ def create_router(session_factory: Callable[[], Session]) -> APIRouter:
     ):
         with session_factory() as session:
             frame = operable(session, user, EventFrame, batch_id)
-            typed = _typed_properties(
+            typed = typed_properties(
                 session, frame.event_frame_template_id, form
             )
 
@@ -835,7 +760,7 @@ def create_router(session_factory: Callable[[], Session]) -> APIRouter:
                     changes["ended_at"] = parse_time(ended_at, zone, "end")
                 shown = {
                     box["id"]: box["value"]
-                    for box in _property_fields(
+                    for box in property_fields(
                         session, frame.event_frame_template_id, frame=frame
                     )
                 }
