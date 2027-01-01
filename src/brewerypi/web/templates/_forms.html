@@ -29,3 +29,36 @@
 </label>
 {% endfor %}
 {% endmacro %}
+
+{# One property on a batch's own page: its box, or a calculated one's value.
+   ``_was`` is what the box was shown with, so the save can tell what the
+   person changed. #}
+{% macro property_row(p, form) %}
+{% set box = p.box %}
+{% set error = form.property_errors.get(p.id) if form else none %}
+<div class="reading{% if box %} entry-row{% endif %}{% if error %} has-error{% endif %}">
+  <span class="batch-head">
+    <span class="vessel">{{ p.name }}</span>
+    {% if not box %}
+    {% if p.text is not none %}<span class="batch-name">{{ p.text }}</span>{% else %}<span class="meta">Not worked out yet.</span>{% endif %}
+    <span class="meta">{{ p.calculated }}</span>
+    {% elif not box.was %}<span class="meta">Not set.</span>{% endif %}
+  </span>
+  {% if box %}
+  {% set field = "property_" ~ p.id %}
+  <span class="entry wide">
+    {% if box.options is not none %}
+    <select id="{{ field }}" name="{{ field }}" aria-label="{{ p.name }}">
+      <option value="">{{ "Choose one" if p.required else "None" }}</option>
+      {% for option in box.options %}<option{% if option == box.value %} selected{% endif %}>{{ option }}</option>{% endfor %}
+    </select>
+    {% else %}
+    <input id="{{ field }}" name="{{ field }}" value="{{ box.value }}" aria-label="{{ p.name }}{% if box.unit %} ({{ box.unit }}){% endif %}" inputmode="decimal" autocomplete="off">
+    {% if box.unit %}<span class="meta">{{ box.unit }}</span>{% endif %}
+    {% endif %}
+    <input type="hidden" name="{{ field }}_was" value="{{ box.was }}">
+  </span>
+  {% if error %}<span class="field-error" role="alert">{{ error }}</span>{% endif %}
+  {% endif %}
+</div>
+{% endmacro %}

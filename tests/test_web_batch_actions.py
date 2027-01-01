@@ -1326,7 +1326,7 @@ def test_a_batch_starts_with_its_brand(client, world):
     made = next(f for f in _frames(factory) if f.name == "Batch 1241")
     assert _brand_of(factory, made.id) == "Lager"
     page = client.get(f"/batches/{made.id}").text
-    assert "<dt>Brand</dt>" in page and "Lager" in page
+    assert "<option selected>Lager</option>" in page
     assert "Not set up on" not in page  # a property is not a measurement
     assert "Lager · Started" in client.get(f"/equipment/{ids['fv03']}").text
 
@@ -1335,7 +1335,7 @@ def test_a_batch_from_before_the_brand_shows_it_unset(client, world):
     factory, ids = world
     _give_brands(factory, ids)
     page = client.get(f"/batches/{ids['running']}").text
-    assert "Not set: choose one with Edit" in page
+    assert "Not set." in page and "Choose one</option>" in page
 
 
 def test_the_brand_is_changed_on_the_edit_page(client, world):
@@ -1435,7 +1435,7 @@ def test_a_calculated_property_is_not_asked_for_but_shown(client, world):
     assert started.status_code == 303
     batch = next(f for f in _frames(factory) if f.name == "Batch 1241")
     page = client.get(f"/batches/{batch.id}").text
-    shown = page.split("<dt>Extract</dt>")[1].split("</dd>")[0]
+    shown = page.split(">Extract</span>")[1].split("</div>")[0]
     assert "360" in shown and "Calculated from Batch size and OE" in shown
     edit = client.get(f"/batches/{batch.id}/edit").text
     assert f'name="property_{made["OE"]}"' in edit
@@ -1460,7 +1460,7 @@ def test_a_calculated_property_shows_its_decimal_places(client, world):
     )
     batch = next(f for f in _frames(factory) if f.name == "Batch 1241")
     page = client.get(f"/batches/{batch.id}").text
-    shown = page.split("<dt>Extract</dt>")[1].split("</dd>")[0]
+    shown = page.split(">Extract</span>")[1].split("</div>")[0]
     assert "369.0" in shown and "369.00" not in shown  # 369.00000000000006
     with factory() as s:
         site_id = s.get(Element, ids["fv03"]).element_template.site_id
@@ -1473,7 +1473,7 @@ def test_a_calculated_property_with_an_input_missing_says_so(client, world):
     factory, ids = world
     _give_extract(factory, ids)
     page = client.get(f"/batches/{ids['running']}").text
-    shown = page.split("<dt>Extract</dt>")[1].split("</dd>")[0]
+    shown = page.split(">Extract</span>")[1].split("</div>")[0]
     assert "Not worked out yet" in shown
     assert "Calculated from Batch size and OE" in shown
 

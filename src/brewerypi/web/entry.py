@@ -115,8 +115,13 @@ def entry_form(
     warnings: list[str] = (),
     action: str = "",
     label: str = "",
+    properties: dict[int, str] | None = None,
+    property_errors: dict[int, str] | None = None,
 ) -> dict:
     """What a page's several-measurements form needs to show itself.
+
+    ``properties`` and ``property_errors`` are a batch page's changed
+    property boxes and their refusals (see ``properties``).
 
     ``action`` is a batch page's step button that was pressed, and
     ``label`` its words: after a warning the accepted key names it too, so
@@ -128,6 +133,8 @@ def entry_form(
     return {
         "typed": values or {},
         "errors": errors or {},
+        "properties": properties or {},
+        "property_errors": property_errors or {},
         "error": error,
         "warnings": warnings,
         "accepted": accepted_key([action, *warnings] if action else warnings),

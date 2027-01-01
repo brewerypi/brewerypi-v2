@@ -532,6 +532,14 @@ with PK `EnterpriseId` and FK `SiteId` — to `enterprises` / `id` / `enterprise
   the same transaction (all or nothing). Each step run's measurements sit
   under it: boxes while running, a summary once finished. A step's
   breadcrumb goes through its parent batch (`navigation.batch_page_trail`).
+- Web properties (`web/properties.py`; tests `tests/test_web_properties.py`):
+  a batch's page has a Properties section above Measurements, in the page's
+  one form, so Save properties, Record readings and the step buttons all
+  save everything typed. Each box has a hidden `<name>_was`; only a box that
+  differs from it is written (`changed_properties`), so a stale page never
+  undoes someone else's change. A finished batch's form holds only its
+  properties and posts to `/batches/{id}/properties`. The start and edit
+  pages share `property_fields`.
 - Web sources and destinations: the start form and the transfer page show an
   end only when the batch type allows something there, listing only those
   types; a required source is asked for on the start form, a missing
@@ -562,7 +570,9 @@ with PK `EnterpriseId` and FK `SiteId` — to `enterprises` / `id` / `enterprise
   lists filter through `access.visible`. Anything missing or out of scope gets
   the same 404 page, byte for byte. The site page lists only top-level
   equipment (children are reached from their parent's page) and its running
-  batches (`?running=`); finished ones are on their own page,
+  batches (`?running=`), both grouped by area (`_areas_of`: the element's
+  `tag_area_id`, else its parent's, else the one its insides share, else
+  "No area set"); finished ones are on their own page,
   `/sites/{id}/finished` (`?type=`, a database query by template ids sharing
   that name, because that list pages), linked from the site page with a
   count. Both filters offer every top-level batch type at the site, at 0 when

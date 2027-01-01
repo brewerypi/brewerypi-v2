@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "_batches.html" import batch_card, batch_list %}
-{% from "_forms.html" import notices %}
+{% from "_forms.html" import notices, property_row %}
 {% from "_measurements.html" import batch_rows %}
 {% block title %}{{ label }}{% endblock %}
 {% block content %}
@@ -9,14 +9,6 @@
   <p class="muted">On <a href="/equipment/{{ batch.element_id }}">{{ batch.element_name }}</a></p>
 </div>
 <dl>
-  {% for p in properties %}
-  <dt>{{ p.name }}</dt>
-  {% if p.calculated %}
-  <dd>{% if p.text is not none %}{{ p.text }} <span class="meta">{{ p.calculated }}</span>{% else %}<span class="muted">Not worked out yet</span> <span class="meta">{{ p.calculated }}</span>{% endif %}</dd>
-  {% else %}
-  <dd>{% if p.text is not none %}{{ p.text }}{% else %}<span class="muted">Not set{% if p.required %}: choose one with Edit{% endif %}</span>{% endif %}</dd>
-  {% endif %}
-  {% endfor %}
   <dt>Status</dt>
   <dd><span class="pill{% if not batch.open %} idle{% endif %}">{{ "Running" if batch.open else "Finished" }}</span></dd>
   <dt>Started</dt>
@@ -46,6 +38,17 @@
   <a class="btn quiet" href="/batches/{{ batch.id }}/delete">Delete</a>
 </div>
 {% set shown_steps = steps if entry else (steps | selectattr("runs") | list) %}
+{% macro properties_section() %}
+{% if properties %}
+<section class="section" id="properties">
+  <h2>Properties</h2>
+  {% for p in properties %}{{ property_row(p, form) }}{% endfor %}
+  {% if has_property_boxes %}
+  <div class="actions"><button class="btn{% if has_boxes and entry %} quiet{% endif %}" id="save-properties" type="submit">Save properties{% if form.warnings and not form.action %} anyway{% endif %}</button></div>
+  {% endif %}
+</section>
+{% endif %}
+{% endmacro %}
 {% macro measurements_section() %}
 {% if own %}
 <section class="section" id="measurements">
@@ -99,18 +102,20 @@
 {% endif %}
 {% endmacro %}
 {% if entry %}
-{# One form for the page: Record readings saves the boxes; Start and
-   Finish save them too, with the step, at the same time. #}
+{# One form for the page: Save properties and Record readings both save
+   every box; Start and Finish save them too, with the step, at the same
+   time. #}
 <form method="post" action="/batches/{{ batch.id }}/readings" class="fields" id="batch-form">
   {# Enter presses a form's first button: with boxes, that records them;
      without, it is disabled, so Enter starts or finishes nothing. #}
-  <button type="submit" hidden aria-hidden="true" tabindex="-1"{% if not has_boxes %} disabled{% endif %}></button>
+  <button type="submit" hidden aria-hidden="true" tabindex="-1"{% if not has_boxes and not has_property_boxes %} disabled{% endif %}></button>
   {{ notices(entry.error, entry.warnings) }}
   <input type="hidden" name="token" value="{{ entry.token }}">
   {% if entry.warnings %}
   <input type="hidden" name="accepted" value="{{ entry.accepted }}">
   {% if entry.action %}<div class="actions"><button class="btn" id="step-anyway" type="submit" formaction="/batches/{{ batch.id }}/steps" name="action" value="{{ entry.action }}">{{ entry.label }} anyway</button></div>{% endif %}
   {% endif %}
+  {{ properties_section() }}
   <label class="field" for="observed_at">Time ({{ entry.timezone }})
     <input id="observed_at" name="observed_at" type="datetime-local" step="1" value="{{ entry.observed_at }}" required>
   </label>
@@ -118,11 +123,20 @@
   {{ measurements_section() }}
   {{ steps_section() }}
   {% if has_boxes %}
-  <p class="muted">Fill in any you have; blank ones are skipped. Start and Finish save them too.</p>
+  <p class="muted">Fill in any you have; blank ones are skipped. {% if has_property_boxes %}Every button saves the whole page, properties included.{% else %}Start and Finish save them too.{% endif %}</p>
   <div class="actions"><button class="btn" id="save" type="submit">Record readings{% if entry.warnings and not entry.action %} anyway{% endif %}</button></div>
   {% endif %}
 </form>
 {% else %}
+{% if form %}
+<form method="post" action="/batches/{{ batch.id }}/{{ "readings" if batch.open else "properties" }}" class="fields" id="properties-form">
+  {{ notices(form.error, form.warnings) }}
+  <input type="hidden" name="token" value="{{ form.token }}">
+  {{ properties_section() }}
+</form>
+{% else %}
+{{ properties_section() }}
+{% endif %}
 {{ measurements_section() }}
 {{ steps_section() }}
 {% endif %}
