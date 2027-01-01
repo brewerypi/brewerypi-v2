@@ -3746,10 +3746,11 @@ def main() -> None:
     tier = os.getenv("MCP_ROLE", "operator")
     if tier not in TIERS:
         raise SystemExit(f"MCP_ROLE must be one of {', '.join(TIERS)}")
-    # FastMCP's default: on localhost, refuse any other hostname (421).
-    host_check = None
+    # On localhost, refuse any other hostname (421). Asked for by name
+    # because only newer FastMCP releases do it by default.
+    host_check = "auto"
     if mcp_auth.auth_mode() == "authkit":
-        # Caddy forwards the public hostname to localhost, so that default
+        # Caddy forwards the public hostname to localhost, so that check
         # would refuse every real request. Sign-in protects the server here;
         # without it (below) the check is all there is, so it stays on.
         host_check = False
