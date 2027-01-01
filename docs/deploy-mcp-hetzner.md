@@ -82,7 +82,7 @@ ufw --force enable
 git clone https://github.com/brewerypi/brewerypi-v2.git /opt/brewerypi
 cd /opt/brewerypi
 python3 -m venv .venv
-.venv/bin/pip install -e ".[mcp,migrations]"
+.venv/bin/pip install -c constraints.txt -e ".[mcp,migrations]"
 ```
 
 **Adopt Alembic on the existing database (one time).** The current `app.db`
@@ -347,7 +347,7 @@ the current ones):
 ```
 cd /opt/brewerypi
 git pull
-.venv/bin/pip install -e ".[mcp,migrations,web]"
+.venv/bin/pip install -c constraints.txt -e ".[mcp,migrations,web]"
 .venv/bin/python -c "import secrets; print(secrets.token_urlsafe(48))"
 cat > /etc/brewerypi/web.env <<'EOF'
 DATABASE_URL=sqlite:////opt/brewerypi/app.db
@@ -450,7 +450,7 @@ would be refused in Production as "already linked to a different sign-in"
    ```
    cp /opt/brewerypi/app.db /root/app.db.before-sign-in
    cd /opt/brewerypi && git pull
-   .venv/bin/pip install -e ".[mcp,migrations]"
+   .venv/bin/pip install -c constraints.txt -e ".[mcp,migrations]"
    DATABASE_URL=sqlite:////opt/brewerypi/app.db .venv/bin/alembic upgrade head
    ```
    From here the old services **refuse to start** until sign-in is
@@ -494,10 +494,14 @@ would be refused in Production as "already linked to a different sign-in"
 ```
 cd /opt/brewerypi
 git pull
-.venv/bin/pip install -e ".[mcp,migrations,web]"
+.venv/bin/pip install -c constraints.txt -e ".[mcp,migrations,web]"
 DATABASE_URL=sqlite:////opt/brewerypi/app.db .venv/bin/alembic upgrade head
 systemctl restart brewerypi-mcp-operator brewerypi-mcp-admin brewerypi-web
 ```
+
+`constraints.txt` holds the exact package versions CI tested, and the
+install moves the server to them, up or down. Without it pip leaves an
+already-installed package alone, however old.
 
 Leave `brewerypi-web` off the restart until the web app is set up (see *Running
 the web app*). The `alembic upgrade head` applies any new migrations; it's a no-op when

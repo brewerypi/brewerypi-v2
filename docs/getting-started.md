@@ -12,7 +12,7 @@ This page walks through running the project locally. (Note the filename: docs in
 ```bash
 python -m venv .venv
 .venv\Scripts\Activate.ps1        # Windows  (macOS/Linux: source .venv/bin/activate)
-pip install -e ".[dev]"
+pip install -c constraints.txt -e ".[dev]"
 ```
 
 ## Running

@@ -21,12 +21,12 @@ dependencies = [
 [project.optional-dependencies]
 dev = [
     "pytest>=8.0",
-    "ruff>=0.15",
+    "ruff>=0.17",
     "pre-commit>=4.0",
 ]
 # Install with `pip install -e ".[mcp]"` to run the MCP server.
 mcp = [
-    "fastmcp>=3.0",
+    "fastmcp>=4.1.2",
     # Imported directly by mcp_auth (the WorkOS lookup and the threadpool
     # hop), so declared here rather than trusted to arrive transitively --
     # fastmcp itself declares neither.

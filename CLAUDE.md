@@ -35,21 +35,26 @@ delete guards.
 - `pyproject.toml` is the single source of build, dependency, and tool config.
 
 ## Commands
-- Install (editable + dev tools): `pip install -e ".[dev]"`
+- Install (editable + dev tools): `pip install -c constraints.txt -e ".[dev]"`
+- Update packages: `constraints.txt` locks exact versions for every
+  supported Python (CI and the server install from it). Regenerate after
+  changing dependencies in `pyproject.toml`, or to take new releases:
+  `uv pip compile pyproject.toml --all-extras --universal
+  --python-version 3.10 -o constraints.txt --upgrade`
 - Run / initialize the database: `python -m brewerypi.main`
 - Seed sample data: `python scripts/seed_sample_data.py`
 - Tests: `pytest`
 - Lint (PEP 8): `ruff check .`  (auto-fix: `ruff check . --fix`)
 - Enable the commit hook: `pre-commit install`
-- Run the MCP server: `pip install -e ".[mcp]"` then `brewerypi-mcp`
+- Run the MCP server: `pip install -c constraints.txt -e ".[mcp]"` then `brewerypi-mcp`
   (locally: `MCP_AUTH=none brewerypi-mcp` -- with sign-in neither
   configured nor explicitly disabled it refuses to start)
-- Run the web app: `pip install -e ".[web]"` then `brewerypi-web` (env:
+- Run the web app: `pip install -c constraints.txt -e ".[web]"` then `brewerypi-web` (env:
   `WORKOS_CLIENT_ID`, `WORKOS_API_KEY`, `WEB_BASE_URL`, `WEB_SESSION_SECRET`,
   `WEB_HOST`/`WEB_PORT`; there is no way to run it with sign-in off). The test
   suite needs this extra too.
 - Manage users / bootstrap the first superuser: `brewerypi-users --help`
-- Migrations (Alembic): `pip install -e ".[migrations]"`, then
+- Migrations (Alembic): `pip install -c constraints.txt -e ".[migrations]"`, then
   `alembic upgrade head` (new DB) or `alembic stamp head` (adopt on an
   existing create_all DB); `alembic revision --autogenerate -m "..."` for
   schema changes.
@@ -395,7 +400,8 @@ with PK `EnterpriseId` and FK `SiteId` — to `enterprises` / `id` / `enterprise
 
 ## In place
 - MIT `LICENSE`, CI (GitHub Actions: ruff + pytest on 3.10–3.13 on Linux plus
-  one `windows-latest` job on 3.13, installing the `dev`, `mcp` and `web` extras),
+  one `windows-latest` job on 3.13, installing every extra at the versions in
+  `constraints.txt`, and running `alembic check` against a migrated database),
   pre-commit hook, `.gitattributes` (LF). The Windows job exists to catch
   platform breakage (missing system tz database, paths, line endings) that a
   Linux-only matrix structurally cannot see — keep it when editing the matrix.

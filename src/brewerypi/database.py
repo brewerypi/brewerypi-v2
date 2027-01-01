@@ -6,7 +6,7 @@ index is named predictably (and Alembic autogenerate produces clean,
 stable migrations).
 """
 
-from sqlalchemy import Engine, MetaData, create_engine, event
+from sqlalchemy import Engine, Float, MetaData, create_engine, event
 from sqlalchemy.orm import DeclarativeBase
 
 NAMING_CONVENTION = {
@@ -20,6 +20,9 @@ NAMING_CONVENTION = {
 
 class Base(DeclarativeBase):
     metadata = MetaData(naming_convention=NAMING_CONVENTION)
+    # SQLAlchemy 2.1 turns `Mapped[float]` into DOUBLE; 2.0 made it FLOAT,
+    # which is what the migrations created. Pinned so the two still match.
+    type_annotation_map = {float: Float()}
 
 
 def create_app_engine(url: str) -> Engine:
