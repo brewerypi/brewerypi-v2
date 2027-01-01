@@ -1396,7 +1396,7 @@ def test_two_brands_into_one_fermenter_warn_once(client, world):
     )
 
 
-def _give_extract(factory, ids):
+def _give_extract(factory, ids, decimal_places=None):
     """Batch size and OE properties on Fermentation, and Extract
     calculated from them. Returns their attribute template ids."""
     with factory() as s:
@@ -1408,7 +1408,7 @@ def _give_extract(factory, ids):
         }
         made["Extract"] = create_event_frame_attribute_template(
             s, ids["fermentation"], "Extract", is_property=True,
-            calculation="Batch_size * OE",
+            calculation="Batch_size * OE", decimal_places=decimal_places,
         ).id
         s.commit()
         return made
@@ -1440,6 +1440,33 @@ def test_a_calculated_property_is_not_asked_for_but_shown(client, world):
     edit = client.get(f"/batches/{batch.id}/edit").text
     assert f'name="property_{made["OE"]}"' in edit
     assert f'name="property_{made["Extract"]}"' not in edit
+
+
+def test_a_calculated_property_shows_its_decimal_places(client, world):
+    from brewerypi.models import Element
+
+    factory, ids = world
+    made = _give_extract(factory, ids, decimal_places=1)
+    _press(
+        client,
+        f"/equipment/{ids['fv03']}/start",
+        _start_data(
+            ids,
+            **{
+                f"property_{made['Batch size']}": "30",
+                f"property_{made['OE']}": "12.3",
+            },
+        ),
+    )
+    batch = next(f for f in _frames(factory) if f.name == "Batch 1241")
+    page = client.get(f"/batches/{batch.id}").text
+    shown = page.split("<dt>Extract</dt>")[1].split("</dd>")[0]
+    assert "369.0" in shown and "369.00" not in shown  # 369.00000000000006
+    with factory() as s:
+        site_id = s.get(Element, ids["fv03"]).element_template.site_id
+    listed = client.get(f"/sites/{site_id}").text
+    assert "369.0 · " in listed and "369.00" not in listed
+    assert "12.3 · " in listed  # an entered value shows as typed
 
 
 def test_a_calculated_property_with_an_input_missing_says_so(client, world):

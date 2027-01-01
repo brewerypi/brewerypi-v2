@@ -738,7 +738,7 @@ def test_a_batch_view_of_a_tag_the_batch_doesnt_measure_is_not_found(
 # -- calculated measurements -----------------------------------------------
 
 
-def _give_adf(factory, ids):
+def _give_adf(factory, ids, decimal_places=None):
     """OE (a property, 15 °P on Batch 1240) and ADF from it and Gravity.
     Returns ADF's tag on FV01."""
     from brewerypi.models import EventFrame, EventFrameAttributeTemplate
@@ -756,7 +756,8 @@ def _give_adf(factory, ids):
             is_property=True,
         )
         create_event_frame_attribute_template(
-            s, fermentation, "ADF", calculation="(OE - Gravity) / OE * 100"
+            s, fermentation, "ADF", calculation="(OE - Gravity) / OE * 100",
+            decimal_places=decimal_places,
         )
         update_event_frame_property(s, ids["batch"], "OE", 15.0)
         tag_id = next(
@@ -795,6 +796,43 @@ def test_a_gravity_recorded_on_the_web_is_worked_into_adf(client, world):
     assert last.recorded_by_id is None
 
 
+def test_a_calculated_measurement_shows_its_decimal_places(client, world):
+    factory, ids = world
+    adf = _give_adf(factory, ids, decimal_places=1)
+    _press(
+        client,
+        f"/measurements/{ids['gravity']}",
+        {"value": "10", "observed_at": "2026-01-07T07:30"},
+    )
+    # (15 - 10) / 15 * 100 is kept at full precision ...
+    assert _readings(factory, adf)[-1].value == (15 - 10) / 15 * 100
+    # ... and shown to 1 place, trailing zeros included
+    text = client.get(f"/measurements/{adf}").text
+    shown = [
+        part.split("<")[0]
+        for part in text.split('<span class="batch-name">')[1:]
+    ]
+    assert shown == ["33.3", "70.0", "20.0"]  # newest first
+    batch = client.get(f"/batches/{ids['batch']}").text
+    row = batch.split(">ADF<")[1].split('class="reading')[0]
+    assert '<span class="batch-name">33.3</span>' in row
+
+
+def test_without_decimal_places_a_calculated_value_shows_as_stored(
+    client, world
+):
+    factory, ids = world
+    adf = _give_adf(factory, ids)
+    _press(
+        client,
+        f"/measurements/{ids['gravity']}",
+        {"value": "10", "observed_at": "2026-01-07T07:30"},
+    )
+    text = client.get(f"/measurements/{adf}").text
+    assert f'<span class="batch-name">{(15 - 10) / 15 * 100!r}</span>' in text
+    assert '<span class="batch-name">70</span>' in text
+
+
 def test_a_batch_page_shows_a_calculated_measurement_without_a_box(
     client, world
 ):
@@ -806,3 +844,25 @@ def test_a_batch_page_shows_a_calculated_measurement_without_a_box(
     row = text.split(">ADF<")[1].split('class="reading')[0]
     assert '<span class="batch-name">70</span>' in row  # the latest
     assert "Calculated from Gravity and OE" in row
+
+
+@pytest.mark.parametrize(
+    ("value", "places", "shown"),
+    [
+        (83.05084745762711, 1, "83.1"),
+        (83.1, 2, "83.10"),
+        (64.0, 0, "64"),
+        (2.5, 0, "3"),  # half up, as by hand
+        (83.05, 1, "83.1"),  # stored as 83.04999..., written as 83.05
+        (-2.5, 0, "-3"),
+        (-0.001, 2, "0.00"),
+        (1e-7, 2, "0.00"),
+        (123456.789, 2, "123456.79"),
+        (18.5, None, "18.5"),
+        (64.0, None, "64"),
+    ],
+)
+def test_a_number_is_shown_to_its_decimal_places(value, places, shown):
+    from brewerypi.web.measurements import number
+
+    assert number(value, places) == shown

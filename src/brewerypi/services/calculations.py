@@ -169,6 +169,35 @@ def calculated_template_for_tag(
     ).first()
 
 
+def decimal_places_for_tag(session: Session, tag_id: int) -> int | None:
+    """How many places a tag's values are shown to; None means as stored.
+
+    Only a calculated measurement sets it: a hand-entered value shows as it
+    was typed.
+    """
+    template = calculated_template_for_tag(session, tag_id)
+    return template.decimal_places if template is not None else None
+
+
+def property_decimal_places(
+    session: Session, event_frame_template_id: int
+) -> dict[str, int]:
+    """``{name: places}`` for a batch type's properties that set them."""
+    return dict(
+        session.execute(
+            select(
+                EventFrameAttributeTemplate.name,
+                EventFrameAttributeTemplate.decimal_places,
+            ).where(
+                EventFrameAttributeTemplate.event_frame_template_id
+                == event_frame_template_id,
+                EventFrameAttributeTemplate.is_property.is_(True),
+                EventFrameAttributeTemplate.decimal_places.is_not(None),
+            )
+        ).all()
+    )
+
+
 def check_tag_not_calculated(session: Session, tag_id: int) -> None:
     """Refuse writing a reading by hand on a calculated measurement's tag."""
     template = calculated_template_for_tag(session, tag_id)

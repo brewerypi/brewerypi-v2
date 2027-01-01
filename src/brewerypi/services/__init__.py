@@ -20,6 +20,8 @@ from brewerypi.services.calculations import (
     calculation_inputs,
     calculations_using,
     check_calculation,
+    decimal_places_for_tag,
+    property_decimal_places,
 )
 from brewerypi.services.default_measurement_units import (
     DEFAULT_MEASUREMENT_UNITS,
@@ -223,6 +225,7 @@ __all__ = [
     "create_site",
     "create_tag",
     "create_user",
+    "decimal_places_for_tag",
     "delete_area",
     "delete_element",
     "delete_element_attribute_template",
@@ -287,6 +290,7 @@ __all__ = [
     "normalize_email",
     "property_conflicts",
     "property_count",
+    "property_decimal_places",
     "property_templates",
     "needs_destination",
     "record_tag_value",

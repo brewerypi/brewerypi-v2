@@ -295,6 +295,7 @@ def event_frame_attribute_template_dict(
         "is_required": t.is_required,
         "is_calculated": t.is_calculated,
         "calculation": t.calculation,
+        "decimal_places": t.decimal_places,
         # What each name in the formula stands for, so a renamed input
         # reads plainly: "Gravity = Apparent Extract".
         "inputs": [

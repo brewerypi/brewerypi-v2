@@ -174,7 +174,12 @@ def create_router(session_factory: Callable[[], Session]) -> APIRouter:
         readings = [
             {
                 "id": tv.id,
-                "value": value_text(session, tag, tv),
+                "value": value_text(
+                    session,
+                    tag,
+                    tv,
+                    calculated.decimal_places if calculated else None,
+                ),
                 "at": shown_time(tv.observed_at, zone),
                 **reading_authors(session, tv),
             }

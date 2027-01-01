@@ -639,6 +639,11 @@ class EventFrameAttributeTemplate(Base):
             " AND default_end_lookup_value_id IS NULL)",
             name="calculated_is_numeric_without_entry",
         ),
+        CheckConstraint(
+            "decimal_places IS NULL OR (is_calculated"
+            " AND decimal_places BETWEEN 0 AND 6)",
+            name="decimal_places_for_calculated",
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -682,6 +687,10 @@ class EventFrameAttributeTemplate(Base):
         default=False, server_default=text("0")
     )
     calculation: Mapped[str | None] = mapped_column(String(500))
+    # How many decimal places a calculated value is shown to; NULL shows it
+    # as stored. Display only: the full value is kept, so changing it
+    # rewrites nothing. Hand-entered values show as typed.
+    decimal_places: Mapped[int | None] = mapped_column()
 
     event_frame_template: Mapped[EventFrameTemplate] = relationship(
         back_populates="attribute_templates"

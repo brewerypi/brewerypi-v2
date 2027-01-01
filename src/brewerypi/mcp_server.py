@@ -146,6 +146,10 @@ HOW TO TALK
 - Follow the brewery's units. Gravity may be Plato or specific gravity;
   temperature may be F or C. Report whatever the tag carries and never
   silently convert.
+- A calculated value comes at full precision. When a result gives
+  ``decimal_places``, report it to that many places (83.1 at 1); when that
+  is null, report it as given. Work out averages and other figures from the
+  full values, and round only what you report.
 - Vessel status, brand names and similar text values live in lists. Read the
   list rather than assuming its options -- every brewery names them
   differently.
@@ -424,7 +428,9 @@ def get_tag_values(
     (1-1000). Each reading has an ``observed_at`` (local time), a ``value``
     that is a number for numeric tags or the selected lookup value's name for
     lookup-typed tags, and who recorded and last corrected it (``recorded_by``,
-    ``updated_by``; null when not known).
+    ``updated_by``; null when not known). ``decimal_places`` is how many
+    places a calculated measurement's values are reported to; null means
+    as given.
     """
     limit = max(1, min(limit, 1000))
     with _Session() as session:
@@ -461,6 +467,9 @@ def get_tag_values(
             "tag_id": tag_id,
             "tag_name": tag.name,
             "timezone": zone,
+            "decimal_places": services.decimal_places_for_tag(
+                session, tag_id
+            ),
             "count": len(readings),
             "readings": readings,
         }
@@ -782,7 +791,8 @@ def get_event_frame_template(template_id: int) -> dict:
     ``properties`` lists what a batch of this type is given when it starts,
     such as its brand: each one's name, whether it is required, and the
     options to choose from. ``calculated_properties`` are worked out from
-    the others and never given: don't pass them.
+    the others and never given: don't pass them; each one's
+    ``decimal_places`` is how many places to report its value to.
 
     ``allowed_sources`` / ``allowed_destinations`` are the kinds of batch
     one of this type can be linked to; empty means that end can't be linked.
@@ -811,7 +821,11 @@ def get_event_frame_template(template_id: int) -> dict:
             if not p.is_calculated
         ]
         result["calculated_properties"] = [
-            {"name": p.name, "calculation": p.calculation}
+            {
+                "name": p.name,
+                "calculation": p.calculation,
+                "decimal_places": p.decimal_places,
+            }
             for p in held
             if p.is_calculated
         ]
@@ -2792,6 +2806,7 @@ def create_event_frame_attribute_template(
     is_required: bool = False,
     calculation: str | None = None,
     inputs: dict[str, str] | None = None,
+    decimal_places: int | None = None,
 ) -> dict:
     """Define something recorded on a kind of batch (admin, write).
 
@@ -2834,7 +2849,11 @@ def create_event_frame_attribute_template(
     Plato, ADF has no ``- 1``. Whether it is calculated cannot be changed
     later. Saving it works it out for every batch of this type already
     run, too. Draft the formula with the user and confirm it, with its
-    units, before creating it.
+    units, before creating it. ``decimal_places`` (0-6, calculated only)
+    is how many places its values are shown to, such as 1 for an ADF of
+    83.1 %; ask the user, since a formula gives far more digits than
+    anyone reads. Left out, values show as stored. It changes only the
+    display and can be changed at any time.
     """
     with _Session() as session:
         try:
@@ -2853,6 +2872,7 @@ def create_event_frame_attribute_template(
                 is_required,
                 calculation,
                 inputs,
+                decimal_places,
             )
             result = event_frame_attribute_template_dict(t)
             session.commit()
@@ -2878,6 +2898,8 @@ def update_event_frame_attribute_template(
     is_required: bool | None = None,
     calculation: str | None = None,
     inputs: dict[str, str] | None = None,
+    decimal_places: int | None = None,
+    clear_decimal_places: bool = False,
 ) -> dict:
     """Update an event frame attribute template (admin, write).
 
@@ -2889,7 +2911,9 @@ def update_event_frame_attribute_template(
     changed; the formula is checked again as on create, and every batch of
     this type is worked out again with the new one, so no batch mixes two
     formulas. Renaming an input needs no change here: the formula follows
-    it.
+    it. ``decimal_places`` (0-6) sets how many places a calculated one's
+    values are shown to; ``clear_decimal_places=true`` shows them as stored
+    again. Neither touches the values themselves.
     """
     kwargs: dict = {}
     if default_start_value is not None:
@@ -2908,6 +2932,14 @@ def update_event_frame_attribute_template(
         kwargs["calculation"] = calculation
     if inputs is not None:
         kwargs["inputs"] = inputs
+    if decimal_places is not None and clear_decimal_places:
+        return {
+            "error": "give decimal_places or clear_decimal_places, not both"
+        }
+    if decimal_places is not None:
+        kwargs["decimal_places"] = decimal_places
+    elif clear_decimal_places:
+        kwargs["decimal_places"] = None
     with _Session() as session:
         try:
             t = services.update_event_frame_attribute_template(

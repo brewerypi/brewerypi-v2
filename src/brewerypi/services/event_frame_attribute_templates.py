@@ -93,6 +93,7 @@ def create_event_frame_attribute_template(
     is_required: bool = False,
     calculation: str | None = None,
     inputs: Mapping[str, str] | None = None,
+    decimal_places: int | None = None,
 ) -> EventFrameAttributeTemplate:
     """Create an attribute template on an event frame template.
 
@@ -106,7 +107,8 @@ def create_event_frame_attribute_template(
     * 100``, whose names ``inputs`` binds (see
     ``services.calculations.check_calculation``). A calculated attribute is
     numeric, never required, takes no defaults, and is never entered by
-    hand.
+    hand. ``decimal_places`` (0-6, calculated only) is how many places its
+    values are shown to; None shows them as stored.
     """
     name = clean_name_segment(name, "name", 45)
     event_frame_template = session.get(
@@ -165,6 +167,7 @@ def create_event_frame_attribute_template(
         raise ValidationError(
             "inputs belong to a calculation; give the formula too"
         )
+    _check_decimal_places(name, calculation is not None, decimal_places)
     template = EventFrameAttributeTemplate(
         event_frame_template_id=event_frame_template_id,
         name=name,
@@ -179,6 +182,7 @@ def create_event_frame_attribute_template(
         is_required=bool(is_required),
         is_calculated=calculation is not None,
         calculation=calculation,
+        decimal_places=decimal_places,
     )
     session.add(template)
     session.flush()
@@ -220,6 +224,7 @@ def update_event_frame_attribute_template(
     is_required: bool | None = None,
     calculation: str | None = None,
     inputs: Mapping[str, str] | None = None,
+    decimal_places: int | None = _UNSET,  # type: ignore[assignment]
 ) -> EventFrameAttributeTemplate:
     """Update name/description, the default values, and/or is_required.
 
@@ -232,7 +237,8 @@ def update_event_frame_attribute_template(
     A calculated template's ``calculation`` and ``inputs`` can be changed
     together: giving either re-checks and re-binds the formula (``inputs``
     alone re-binds the current formula). Renaming an input never needs
-    this; the binding follows it.
+    this; the binding follows it. Its ``decimal_places`` is set, cleared
+    (``None``) or left (omitted); it only changes how values are shown.
     """
     template = get_event_frame_attribute_template(
         session, attribute_template_id
@@ -301,6 +307,11 @@ def update_event_frame_attribute_template(
         template.default_end_value = dev
         template.default_start_lookup_value_id = dslv
         template.default_end_lookup_value_id = delv
+    if decimal_places is not _UNSET:
+        _check_decimal_places(
+            template.name, template.is_calculated, decimal_places
+        )
+        template.decimal_places = decimal_places
     if is_required is not None:
         _check_property_rules(
             template.is_property,
@@ -399,6 +410,35 @@ def _check_calculated_rules(
         raise ValidationError(
             f"{name} is calculated, so it takes no start or end default: "
             "its values come only from its formula"
+        )
+
+
+#: The most decimal places a calculated value can be shown to.
+MAX_DECIMAL_PLACES = 6
+
+
+def _check_decimal_places(
+    name: str, is_calculated: bool, decimal_places: int | None
+) -> None:
+    """Decimal places are a whole number from 0, on calculated ones only.
+
+    A hand-entered value already shows as precisely as it was typed.
+    """
+    if decimal_places is None:
+        return
+    if not is_calculated:
+        raise ValidationError(
+            f"{name} isn't calculated, so it shows as entered; only a "
+            "calculated value takes decimal places"
+        )
+    if (
+        isinstance(decimal_places, bool)
+        or not isinstance(decimal_places, int)
+        or not 0 <= decimal_places <= MAX_DECIMAL_PLACES
+    ):
+        raise ValidationError(
+            "decimal places must be a whole number from 0 to "
+            f"{MAX_DECIMAL_PLACES}"
         )
 
 
