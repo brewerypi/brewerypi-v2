@@ -33,12 +33,24 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
           cache: pip
+          cache-dependency-path: |
+            pyproject.toml
+            constraints.txt
 
       - name: Install package and dev tools
-        run: pip install -e ".[dev,mcp,web]"
+        run: pip install -c constraints.txt -e ".[dev,mcp,web,migrations]"
 
       - name: Lint with ruff (PEP 8)
         run: ruff check .
+
+      # Builds the schema from the migrations, then fails if the models
+      # have moved on from them.
+      - name: Check migrations match the models
+        env:
+          DATABASE_URL: sqlite:///migrations-check.db
+        run: |
+          alembic upgrade head
+          alembic check
 
       - name: Run tests
         run: pytest

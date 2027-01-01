@@ -69,6 +69,13 @@ All notable changes to this project are documented here. The format is based on
   properties.
 
 ### Changed
+- Package versions are locked in `constraints.txt`, which CI, the docs and
+  the server's update steps now install from. This moves to FastMCP 4, and
+  on Python 3.11+ to SQLAlchemy 2.1, and picks up security fixes in
+  `fastmcp`, `mcp`, `pyjwt` and others. FastMCP 4.1.2 is now the minimum.
+  **To update a server, use `pip install -c constraints.txt -e
+  ".[mcp,migrations,web]"`**; without `-c`, pip keeps old versions.
+- CI checks that the migrations match the models.
 - A batch can only be linked to kinds of batch its type allows. Each batch
   type lists what its source and its destination may be
   (`create_`/`update_event_frame_template`'s new

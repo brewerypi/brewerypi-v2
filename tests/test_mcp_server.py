@@ -188,7 +188,7 @@ def test_get_configuration_workbook_returns_a_file(seeded):
     without it the tool would open whatever ``DATABASE_URL`` points at.
     """
     result = mcp_server.get_configuration_workbook(scope="site")
-    assert result.resource.mimeType == workbook.XLSX_MEDIA_TYPE
+    assert result.resource.mime_type == workbook.XLSX_MEDIA_TYPE
     content = base64.b64decode(result.resource.blob)
     assert content[:2] == b"PK"  # a zip, which is what .xlsx is
     assert "Equipment" in workbook_tabs(content)

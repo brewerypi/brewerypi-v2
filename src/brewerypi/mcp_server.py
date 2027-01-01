@@ -3348,7 +3348,7 @@ def get_configuration_workbook(
         type="resource",
         resource=BlobResourceContents(
             uri="file:///%s" % name,
-            mimeType=workbook.XLSX_MEDIA_TYPE,
+            mime_type=workbook.XLSX_MEDIA_TYPE,
             blob=base64.b64encode(content).decode(),
         ),
     )

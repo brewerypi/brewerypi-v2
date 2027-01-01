@@ -49,7 +49,7 @@ python -m venv .venv
 # source .venv/bin/activate       # macOS / Linux
 
 # 2. Install the package plus dev tools (editable install)
-pip install -e ".[dev]"
+pip install -c constraints.txt -e ".[dev]"
 
 # 3. Initialize the database, then run the tests
 python -m brewerypi.main

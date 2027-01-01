@@ -2,7 +2,7 @@
 # Thereafter, ruff runs automatically on staged files at each commit.
 repos:
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.15.18
+    rev: v0.17.8
     hooks:
       - id: ruff-check
         args: [--fix]

@@ -347,7 +347,7 @@ def test_every_tool_is_guarded():
 def test_guarding_keeps_the_tool_schemas():
     admin = FastMCP("admin")
     mcp_server._register_config_tools(admin)
-    schema = _tool_names(admin)["create_membership"].inputSchema
+    schema = _tool_names(admin)["create_membership"].input_schema
     assert set(schema["properties"]) == {
         "email",
         "enterprise_id",
