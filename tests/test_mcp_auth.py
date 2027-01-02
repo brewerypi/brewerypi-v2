@@ -10,6 +10,7 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
+import uvicorn
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
 from sqlalchemy import create_engine
@@ -158,6 +159,44 @@ def test_main_runs_open_only_when_told_to(monkeypatch, fake_server):
     mcp_server.main()
     assert server.auth is None
     assert len(runs) == 1
+
+
+def _status_behind_proxy(monkeypatch, headers):
+    """Start the real server on localhost, minus the listening socket, and
+    send it what Caddy would: a request naming the public hostname."""
+    apps = []
+
+    async def serve(self, sockets=None):
+        apps.append(self.config.app)
+
+    monkeypatch.setattr(uvicorn.Server, "serve", serve)
+    monkeypatch.setattr(mcp_server, "mcp", FastMCP("test"))
+    for name in ("MCP_HOST", "MCP_PORT", "MCP_PATH"):
+        monkeypatch.delenv(name, raising=False)
+    mcp_server.main()
+
+    async def post():
+        transport = httpx.ASGITransport(app=apps[0])
+        async with httpx.AsyncClient(transport=transport) as client:
+            return await client.post(
+                "http://127.0.0.1:8000/mcp",
+                headers={"Host": "mcp.example.com", **headers},
+            )
+
+    return asyncio.run(post()).status_code
+
+
+@pytest.mark.parametrize("headers", [{}, {"Origin": "https://claude.ai"}])
+def test_public_hostname_reaches_sign_in(monkeypatch, headers):
+    monkeypatch.delenv("MCP_AUTH", raising=False)
+    for name, value in _AUTHKIT_ENV.items():
+        monkeypatch.setenv(name, value)
+    assert _status_behind_proxy(monkeypatch, headers) == 401
+
+
+def test_without_sign_in_other_hostnames_are_refused(monkeypatch):
+    monkeypatch.setenv("MCP_AUTH", "none")
+    assert _status_behind_proxy(monkeypatch, {}) == 421
 
 
 # -- the allowlist ---------------------------------------------------------

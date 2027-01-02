@@ -109,6 +109,12 @@ All notable changes to this project are documented here. The format is based on
 - The web app shows and takes times to the second: time boxes accept
   seconds, and every page shows them (`9:45:07 AM`, `9:45:00 AM`).
 
+### Fixed
+- The MCP servers answer on their public hostnames again. FastMCP 4 refuses
+  them with `421 Misdirected Request` when it listens on localhost, as it
+  does behind Caddy. The check is now off when sign-in is on, and still on
+  with `MCP_AUTH=none`.
+
 ### Added
 - Attribution (phase 3 of *Identity and access*). Readings now record who
   recorded them and who last corrected them (`recorded_by_id`,

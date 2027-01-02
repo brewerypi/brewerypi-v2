@@ -289,7 +289,9 @@ curl -s https://operator.mcp.brewerypi.com/.well-known/oauth-protected-resource/
 
 Repeat both for `admin.mcp.brewerypi.com`. If the public URL fails, test the
 service directly (bypassing Caddy) -- `http://127.0.0.1:8000/mcp` returning
-`401` means the service is fine and the issue is in Caddy or DNS.
+`401` means the service is fine and the issue is in Caddy or DNS. The
+exception is `421 Misdirected Request` on the public URL: that is the service
+refusing the hostname, so check it is running current code with sign-in on.
 
 > **Windows note:** in PowerShell `curl` is an alias for `Invoke-WebRequest`
 > with different syntax, so run the tests from the server.
